@@ -40,11 +40,15 @@ sh scripts/version-check.sh v1.0.0
 # claude. The version argument is mandatory (the pin lives only in ci.yml, as an env var next to its
 # integrity); only the PINNED version's verdict is authoritative — another version may legitimately warn more.
 # Read the pin from ci.yml, so a local claude of any other version fails at check 1 instead of passing:
-# CI validates a pristine `git archive HEAD` tree, so do the same: `.` would also see docs/, local
-# .claude/ files and uncommitted agents/skills, and an extra content warning fails check 5 where CI passes.
+# CI validates a fresh checkout (the plugin-validate job's last step); `git archive HEAD` is the local
+# equivalent: COMMITTED files only (uncommitted edits and untracked files are not seen). `.` would also see
+# docs/, local .claude/ files and uncommitted agents/skills, and an extra content warning fails check 5 where
+# CI passes. For a working-tree check, pipe `git ls-files -co --exclude-standard -z` through
+# `tar --null -T - -c` instead (it fails on tracked files you deleted without `git rm`). No trap: Ctrl-C
+# mid-run leaves the extracted copy in $TMPDIR.
 pin=$(sed -n "s/^ *CLAUDE_PIN_VERSION: *['\"]\{0,1\}\([0-9.]*\).*/\1/p" .github/workflows/ci.yml)
-[ -n "$pin" ] || echo "no pin extracted from ci.yml — run from the repo root" >&2
-t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-validate.sh "$(command -v claude)" "$t" "$pin"
+if [ -z "$pin" ]; then echo "no pin extracted from ci.yml — run from the repo root" >&2; false
+else t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-validate.sh "$(command -v claude)" "$t" "$pin"; rc=$?; rm -rf "$t"; [ "$rc" -eq 0 ]; fi
 # Non-authoritative variant (trusts whatever claude you have; a green here proves nothing about the pin):
 #   sh scripts/plugin-validate.sh "$(command -v claude)" . "$(claude --version | cut -d' ' -f1)"
 

@@ -16,7 +16,7 @@ Copy what's useful.
 | [`CLAUDE.md`](./CLAUDE.md) | Always-on rules Claude Code loads every session: the model-tier table, the three gears, and the hard rules. Deliberately small — the procedure lives in the skill below. |
 | [`skills/`](./skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](./skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure; [`test`](./skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](./skills/example-skill/SKILL.md) is a documented template. |
 | [`agents/`](./agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md) (read-oriented tools, findings-only output), an [`implementer`](./agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](./agents/test-runner.md) specialist, and an [`Explore`](./agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, the environment route does not help: `CLAUDE_CODE_SUBAGENT_MODEL` alone — only a *default* since 2.1.251 — leaves the built-in Explore untouched, and adding `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (2.1.257) moves *every* subagent, the two `opus` critics and this override included. Don't set it; a critic report whose `model:` line isn't `opus` is the sign to check your environment for it. Prefer the override file.) |
-| [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
+| [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202; both per the CHANGELOG, and the key is in the 2.1.332 binary). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](./.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
 | [`scripts/`](./scripts/) | The leak guard, [`run-stats.sh`](./scripts/run-stats.sh) (the run-stats aggregator), [`ref-check.sh`](./scripts/ref-check.sh), which asserts the docs and the `agents/`+`skills/` tree still name each other correctly, [`version-check.sh`](./scripts/version-check.sh), which asserts a release tag matches the plugin manifest, and [`plugin-validate.sh`](./scripts/plugin-validate.sh), which asserts the plugin tree validates under a pinned Claude Code, with only the expected warnings. **Not** symlinked by the installer — run these from the clone. |
 | [`install.sh`](./install.sh) / [`install.ps1`](./install.ps1) | Symlink the above into `~/.claude`. Idempotent; backs up anything it would overwrite. |
@@ -166,7 +166,7 @@ confidence), which is why `plan-gates` sets `effort` explicitly on task-fit
 critics.
 
 **Risk-tiering has two levers, and they combine.** The spawn-time `effort`
-parameter beats the pin (it needs Claude Code 2.1.292 or later), so for a
+parameter beats the pin (version floor: see the harness assumptions), so for a
 security-sensitive or approach-uncertain plan `plan-gates` spawns the two
 predefined critics at `xhigh` (plan pass and Gate 2) and records the spawned-at
 level in the run-stats effort keys (see the key definition there). It has to be
@@ -238,14 +238,14 @@ you define; for the built-ins the levers are `disallowedTools` and the guard
 below.
 
 The **platform default is 3 — and still not something to rely on**. The docs
-and CHANGELOG now agree: the v2.1.219 CHANGELOG moved the default from 1 to 3,
-and the sub-agents reference, which used to say a subagent can't spawn by
-default, now says "3 layers deep by default". (Earlier the two disagreed;
-resolved as of 2.1.284.) But the 2.1.284 build reads the default from a
-remotely served flag (`maxSubagentSpawnDepthFromGrowthBook`), so it can move
+and CHANGELOG agree (re-checked against 2.1.332): the v2.1.219 CHANGELOG moved
+the default from 1 to 3, and the sub-agents reference says a subagent can spawn
+its own, up to three layers below the main conversation. But the 2.1.332 build
+reads the default from a remotely served flag
+(`maxSubagentSpawnDepthFromGrowthBook`, falling back to 3), so it can move
 without a release you'd notice. The env var is the documented override (the
-build's own refusal message says to raise it); its precedence over the remote
-flag was not separately tested. Set it explicitly if
+build's own refusal message says to raise it), and in the 2.1.332 build it is
+read before the remote flag, so it wins. Set it explicitly if
 you depend on the depth:
 
 ```jsonc
@@ -255,47 +255,60 @@ you depend on the depth:
 }
 ```
 
-`"1"` means one layer below the main conversation — subagents that cannot
-delegate further; verify that reading against your installed version. **Merge
+`"1"` turns nesting off — subagents cannot delegate further (sub-agents docs,
+2.1.332: the value is the number of layers below the main conversation). **Merge
 this into your settings, don't paste over them** — the `permissions` block has
 to survive. And check `ls -l ~/.claude/settings.json` first: on a fresh install
 it is a *symlink into this repo*, so editing it in place would put your personal
 environment into a tracked, public file. Replace it with a real copy (`cp -L`)
 before adding anything machine-specific.
 
-### Harness assumptions — Claude Code ≥ 2.1.218, re-checked against 2.1.284
+### Harness assumptions — Claude Code ≥ 2.1.292, re-checked against 2.1.332
 
 Version-specific, so stamped — everything in this subsection rots on a
 platform schedule:
 
-- **Assumes ≥ 2.1.218**, where `/code-review` — this workflow's Gate 2 — runs as a
-  *background subagent*, so reviewing the diff no longer eats the orchestrator's
-  context. **Re-check against 2.1.232**, which narrowed that to *at high
-  effort*: below high it is back in the orchestrator's context. And since
+- **`/code-review` runs as a *background subagent* from 2.1.218, and at
+  `high` and above — Gate 2's level — from 2.1.232** ("`/code-review` at high,
+  xhigh, and max effort now runs in a background agent like the other levels",
+  CHANGELOG 2.1.232), so reviewing the diff no longer eats the orchestrator's
+  context. (An earlier version of this section read 2.1.232 as *narrowing*
+  backgrounding to high effort; that CHANGELOG line says the opposite.) Since
   2.1.223 a bare call reuses the level typed last, so the level is not a
-  stylistic choice — `plan-gates` names `high` at Gate 2 for both reasons.
-  (The current code-review page describes backgrounding without the
-  high-effort qualifier; unresolved, and moot here because Gate 2 names
-  `high` either way.)
+  stylistic choice: `plan-gates` names `high` at Gate 2 and never calls it
+  bare.
+- **`plan-gates` needs ≥ 2.1.292 for its `xhigh` rule and for the panel's
+  explicit `effort`.** That release added the Agent tool's `effort` parameter
+  (CHANGELOG 2.1.292); earlier versions have no spawn-time effort, so the
+  critics would run at their pin and the task-fit critics at the session's
+  level. This is the section's floor.
 - Concurrent subagents are capped (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`,
   default 20), and `--max-budget-usd` halts background subagents once the
-  budget is hit — worth setting for unattended runs. Both names are present in
-  the 2.1.284 build; neither appears in the current docs, so the default of 20
-  was not re-confirmed.
-- **Gate 4 names a project `verify` skill, else `/run`** — there is no built-in
-  `/verify`. No bundled skill registers `verify`
-  in 2.1.284; the harness looks for a *project* skill at
-  `.claude/skills/verify/SKILL.md` and otherwise points at the built-in that
-  launches and drives the app.
+  budget is hit — worth setting for unattended runs, but `--max-budget-usd` only
+  works with `--print` (2.1.332 `--help`). The cap and the background-halting
+  behaviour came in with 2.1.217 (CHANGELOG). Two limits on the cap, read from
+  the 2.1.332 binary: the build can raise the default from a remotely served
+  value, so set the variable explicitly if you depend on the ceiling; and with
+  ultracode active the cap is not enforced at all, an explicit
+  `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` included — turn ultracode off for a run
+  that depends on it.
+- **Gate 4 names a project `verify` skill, else `/run`.** The earlier claim
+  here, that no built-in `/verify` exists, is false in 2.1.332: the commands
+  reference lists a bundled `/verify` skill, the binary registers it, and the
+  CHANGELOG already said in 2.1.215 that Claude no longer runs it on its own. It
+  is user-invoked, so `plan-gates` Gate 4 still names a *project* skill, which the
+  harness looks for at `.claude/skills/verify/SKILL.md`, then `/run`; whether
+  Gate 4 should also name the bundled `/verify` is a procedure change, not made
+  here.
 - **Ultracode is its own toggle** — `/effort ultracode on|off`, separate from
-  the effort level. It is what brings dynamic workflows (the multi-agent
+  the effort level (CHANGELOG 2.1.284; present in the 2.1.332 binary). It is what brings dynamic workflows (the multi-agent
   Workflow tool) into play, which is the thing `workflowSizeGuideline` in
   [`settings.json`](./settings.json) advises on. `plan-gates` Phase 2
   deliberately stays on plain `Agent` fan-out: its implementers, critics and
   gates are a fixed, reviewable sequence, and a workflow script would put the
   orchestration outside the plan file the approval stop was given.
 
-### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.284
+### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.332
 
 Four facts that decide how to read the tier table, then cost context and what
 was watched but not adopted (those two carry no version stamp). Where a fact
@@ -309,9 +322,10 @@ below was re-checked it says so inline, with its source:
   `model:` pins to `fable` if you'd rather have the ceiling (Fable 5.2 needs
   ≥ 2.1.321, and your organization has to have access to it — then confirm the
   critics' reports open with `model: fable`, and treat a critic that fails to
-  spawn as a failed gate). Watch two edges: `opus` resolves by **provider**, and
-  on Microsoft Foundry it lands on Opus 4.6; and in a Claude apps gateway session
-  `fable` is Fable 5, not 5.2, unless `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. Separately, the **`default` setting** varies by
+  spawn as a failed gate). Watch two edges (model-config docs, 2.1.332): `opus` resolves by
+  **provider**, and on Microsoft Foundry it lands on Opus 4.6; and in a Claude
+  apps gateway session `fable` is Fable 5, not 5.2, unless
+  `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. Separately, the **`default` setting** varies by
   **account type** — a different axis from the alias, and easy to conflate. A
   copy of that table used to live here (Sonnet 5 on Pro, Team Standard and
   Enterprise seats) and went stale with the 5.5 lineup, which is why it no
@@ -326,8 +340,8 @@ below was re-checked it says so inline, with its source:
   cybersecurity-flagged requests on Sonnet 5; Opus 5 sends cybersecurity flags to
   Opus 4.8 — while a biology-flagged request on Sonnet 5.5 or Opus 5 refuses
   outright with no fallback. Don't confuse that chain with the per-model
-  `fallback_3p` table in the build (Fable 5.1 → Fable 5 → Opus 5.5 → Opus 5,
-  checked in 2.1.284; not re-checked): that one is third-party-provider *availability* fallback, a different
+  `fallback_3p` table in the build (Fable 5.2 → Fable 5.1 → Fable 5 → Opus 5.5 →
+  Opus 5, read from the 2.1.332 binary): that one is third-party-provider *availability* fallback, a different
   mechanism, and does not corroborate the classifier chain. Critically, **the session then continues
   on the fallback model until you run `/model`** — so a security review that
   trips the classifier can leave the rest of the session downgraded, which is
@@ -433,8 +447,9 @@ rejected, which is not something to push to a shared remote by accident.
 
 ## Memory: the built-in mechanism
 
-Everything in this paragraph is a harness fact, checked against Claude Code
-2.1.220 — it rots on a platform schedule, like the assumptions above.
+Everything in this section is a harness fact, re-checked against Claude Code
+2.1.332 (memory docs; the binary agrees on the 200-line limit and the `true`
+default) — it rots on a platform schedule, like the assumptions above.
 Claude Code ships a built-in **auto memory** mechanism, on by default
 (`autoMemoryEnabled`, default `true`) — this workflow builds on it rather than
 inventing a parallel one. It writes to `~/.claude/projects/<project>/memory/`:
@@ -653,7 +668,8 @@ A related question: could `sandbox.network.strictAllowlist` — "deny
 non-allowlisted hosts for sandboxed commands without prompting," per the
 v2.1.219 CHANGELOG (its only description anywhere checked; it's absent from
 the settings reference's sandbox table, 30 keys checked, and from the
-sandboxing page) — enforce [`implementer`](./agents/implementer.md)'s "no
+sandboxing page — those two absences not re-checked against 2.1.332; the key
+is still in the binary) — enforce [`implementer`](./agents/implementer.md)'s "no
 web/research tools" constraint instead of leaving half of it
 instruction-held? No, for two decisive reasons. It can't target one agent:
 subagents "run in the same process as the parent session and use the same
@@ -696,13 +712,15 @@ internal tool/agent names, machine-specific paths — in that file. It lives in
 `~/.claude`, never in this repo, so it's impossible to commit by accident.
 
 **One setting can switch all of this off.** Claude Code now also reads
-`AGENTS.md` (checked against 2.1.284), and a project-instructions setting
+`AGENTS.md` (since 2.1.277, CHANGELOG; the four modes re-checked against the
+2.1.332 binary), and a *Project instructions* option — in 2.1.332 a bundled
+plugin's configuration, not a `settings.json` key (read from the binary) —
 decides which instruction files load: `claude-md-or-agents-md` (the default —
 a project with no `CLAUDE.md` gets its `AGENTS.md` instead), `claude-md`,
 `claude-md-and-agents-md`, and `managed-only`. The first three leave this
 repo's global `CLAUDE.md` alone. **`managed-only` does not**: in the build's
-own words, "the project's and your own instruction files are dropped; the
-organization's managed CLAUDE.md and memory stay" — so under it the tier
+own words (2.1.332), "only auto-memory and your organization's files load at
+start" — so under it the tier
 table, the gears and the hard rules silently stop loading, while the skills
 and agents still install. If the rules seem to have gone quiet on a managed
 machine, check that setting first.
