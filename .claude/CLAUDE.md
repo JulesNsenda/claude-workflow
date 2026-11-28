@@ -50,7 +50,7 @@ pin=$(sed -n "s/^ *CLAUDE_PIN_VERSION: *['\"]\{0,1\}\([0-9.]*\).*/\1/p" .github/
 if [ -z "$pin" ]; then echo "no pin extracted from ci.yml — run from the repo root" >&2; false
 else t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-validate.sh "$(command -v claude)" "$t" "$pin"; rc=$?; rm -rf "$t"; [ "$rc" -eq 0 ]; fi
 # Non-authoritative variant (trusts whatever claude you have; a green here proves nothing about the pin):
-#   sh scripts/plugin-validate.sh "$(command -v claude)" . "$(claude --version | cut -d' ' -f1)"
+# the same recipe with "$(claude --version | cut -d' ' -f1)" in place of "$pin"
 
 # Plan-file stats parser, against the tracked fixture CI uses
 mkdir -p /tmp/plans-fixture && cp scripts/run-stats.example.md /tmp/plans-fixture/

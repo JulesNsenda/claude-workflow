@@ -170,7 +170,7 @@ if [ ! -s "$json" ]; then
 fi
 
 if ! jq empty "$json" >/dev/null 2>&1; then
-  die 'validate stdout is not a JSON object — it does not parse. First bytes: %s' "$(head -c 200 "$json")"
+  die 'validate stdout does not parse as JSON. First bytes: %s' "$(head -c 200 "$json")"
 fi
 if ! jq -se 'length == 1' "$json" >/dev/null 2>&1; then
   die 'validate stdout is not exactly one JSON value — refusing to read a stream. First bytes: %s' "$(head -c 200 "$json")"
@@ -220,8 +220,8 @@ fi
 # ...and it is attached to THIS plugin's root CLAUDE.md, not the same text on
 # another file. 2.1.332 reports `.file` as an absolute path; both the logical
 # and the physical (symlink-resolved) spelling of the root are accepted.
-root_l="$(cd "$dir" && pwd -L)/CLAUDE.md"
-root_p="$(cd "$dir" && pwd -P)/CLAUDE.md"
+root_l="$(CDPATH='' cd -- "$dir" && pwd -L)/CLAUDE.md"
+root_p="$(CDPATH='' cd -- "$dir" && pwd -P)/CLAUDE.md"
 if ! jq -e --arg l "$root_l" --arg p "$root_p" '[.contents[] | select((.warnings | length) > 0) | .file][0] | . == $l or . == $p' "$json" >/dev/null 2>&1; then
   detail=$(jq -r '.contents[]? | select((.warnings | length) > 0) | "  - \(.file)"' "$json" 2>/dev/null || true)
   die 'the root CLAUDE.md warning is attached to another file (expected %s):\n%s' "$root_l" "$(or_raw "$detail")"

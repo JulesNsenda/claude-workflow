@@ -1099,16 +1099,17 @@ jobs:
           expect 'escaped incl. found after merge   50.0%  (2/4, 1 runs)' 'fixture 75 (the late line adds escaped_late to escaped and to the base)'
 
           # 76 - the EFFORT column is wide enough for the longest value pair the
-          # format allows, medium/medium (13 characters; xhigh/mixed is 11). It
-          # was 9 wide, which cut it to medium/me. Asserted with the next column
+          # format allows, unknown/unknown (15 characters; a resumed run can hold
+          # `unknown`, an open one `pending`). It was 9 wide, which cut it to
+          # unknown/u. Asserted with the next column
           # attached, in both the header and the row, so the cell is whole and
           # the header was widened with it, not merely a prefix of something longer.
           fresh
-          { head_run; block 2026-10-05 wide-effort | sed -e 's/^effort_plan: high$/effort_plan: medium/' -e 's/^effort_diff: high$/effort_diff: medium/'; } > "$fx/a.md"
+          { head_run; block 2026-10-05 wide-effort | sed -e 's/^effort_plan: high$/effort_plan: unknown/' -e 's/^effort_diff: high$/effort_diff: unknown/'; } > "$fx/a.md"
           run
-          one_run 'fixture 76 (the medium run counts)'
-          expect 'medium/medium 1/0/0' 'fixture 76 (the EFFORT cell is not truncated)'
-          expect 'EFFORT        PLAN a/r/d' 'fixture 76 (the EFFORT header is as wide as the cell)'
+          one_run 'fixture 76 (the run still counts: effort keys are not ratio counters)'
+          expect 'unknown/unknown 1/0/0' 'fixture 76 (the EFFORT cell is not truncated)'
+          expect 'EFFORT          PLAN a/r/d' 'fixture 76 (the EFFORT header is as wide as the cell)'
 
           exit "$fail"
 
@@ -1945,7 +1946,7 @@ jobs:
           expect_fail "$fx/wrongver" "$fx/clean" 'wrong --version' 'version mismatch' 'forgotten pin bump'
 
           mkstub notjson "$ver" 'Error: something went wrong'
-          expect_fail "$fx/notjson" "$fx/clean" 'non-JSON stdout' 'is not a JSON object — it does not parse'
+          expect_fail "$fx/notjson" "$fx/clean" 'non-JSON stdout' 'validate stdout does not parse as JSON'
 
           # Two concatenated objects: each parses, and `jq -e` on the stream would
           # judge only the last. Only the slurped length test refuses it.
@@ -1955,7 +1956,7 @@ jobs:
           # Valid JSON that is not an object: the parse alone would pass it, and
           # only the type test refuses it.
           mkstub notobject "$ver" '[1]'
-          expect_fail "$fx/notobject" "$fx/clean" 'JSON stdout that is not an object' 'is not a JSON object'
+          expect_fail "$fx/notobject" "$fx/clean" 'JSON stdout that is not an object' 'is not a JSON object — refusing to read it'
 
           # The failure reason must be printed even when only a directory finding
           # carries it, and the raw JSON is the fallback when nothing is extractable.

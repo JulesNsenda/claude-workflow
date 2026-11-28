@@ -53,8 +53,8 @@ reasoning transcripts**.
    this; only the user can — and record the level you spawned them at per the
    run-stats effort keys' definition. Spawn the task-fit critics below with
    `effort` set explicitly to the level the predefined critics get (`high`, or
-   `xhigh` under that rule): they have no pin, so they would otherwise take the
-   session level.
+   `xhigh` under that rule) — or to the critic's own `effort:` pin where that is
+   higher; an unpinned one would otherwise take the session level.
 
    Add **one or more task-fit critics** (correctness/edge-case auditor,
    simplicity critic, integration reviewer, performance, …) as
