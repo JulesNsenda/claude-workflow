@@ -18,7 +18,7 @@ Copy what's useful.
 | [`agents/`](./agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md) (read-oriented tools, findings-only output), an [`implementer`](./agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](./agents/test-runner.md) specialist, and an [`Explore`](./agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, note that the usual workaround — `CLAUDE_CODE_SUBAGENT_MODEL` — is **not** an Explore-only lever: it outranks every subagent's `model:` frontmatter, so it would silently drop the two `opus`-pinned critics onto the fast tier too. Prefer the override file.) |
 | [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](./.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
-| [`scripts/`](./scripts/) | The leak guard, [`run-stats.sh`](./scripts/run-stats.sh) (the run-stats aggregator), [`ref-check.sh`](./scripts/ref-check.sh), which asserts the docs and the `agents/`+`skills/` tree still name each other correctly, and [`version-check.sh`](./scripts/version-check.sh), which asserts a release tag matches the plugin manifest. **Not** symlinked by the installer — run these from the clone. |
+| [`scripts/`](./scripts/) | The leak guard, [`run-stats.sh`](./scripts/run-stats.sh) (the run-stats aggregator), [`ref-check.sh`](./scripts/ref-check.sh), which asserts the docs and the `agents/`+`skills/` tree still name each other correctly, [`version-check.sh`](./scripts/version-check.sh), which asserts a release tag matches the plugin manifest, and [`plugin-validate.sh`](./scripts/plugin-validate.sh), which asserts the plugin tree validates under a pinned Claude Code, with only the expected warnings. **Not** symlinked by the installer — run these from the clone. |
 | [`install.sh`](./install.sh) / [`install.ps1`](./install.ps1) | Symlink the above into `~/.claude`. Idempotent; backs up anything it would overwrite. |
 | [`CHANGELOG.md`](./CHANGELOG.md) | What changed per release, and what major/minor/patch mean for a config repo. Tags track the version in the plugin manifest — pin a clone with `git checkout v1.1.0` if you don't want `main` to move under you. |
 | [`.claude/CLAUDE.md`](./.claude/CLAUDE.md) | Guidance for working **on this repo** — commands, the layering rules, and the CI invariants that prose edits break. The only tracked file under `.claude/`, and the counterpart to the row at the top of this table: that `CLAUDE.md` is the shipped product and loads everywhere, this one is project memory here and ships to nobody's `~/.claude`. Not installed, not in the reference checker's corpus. |
@@ -651,6 +651,26 @@ broken fixture per check, and asserts the *message* each one produces rather
 than just a non-zero exit — asserting the exit code alone was measured to let
 three of the four checks be deleted with the job still passing. The same
 measurement killed an earlier CRLF fixture that turned out to be tautological.
+
+A **plugin-validate** job runs [`plugin-validate.sh`](./scripts/plugin-validate.sh)
+against the checkout under an exact Claude Code version, because the validator's
+rules move between releases (the reserved-name rule that rejected this repo's old
+plugin name appears in no changelog). The binary is the platform package from the
+npm registry, fetched by exact version, checked against a recorded sha512 and run
+straight out of the tarball — no `npm install`, so no lifecycle scripts, and no
+secrets in the job. The script reads the validator's JSON and asserts the verdict
+*and* what is expected to be said: exactly one content warning (the root
+`CLAUDE.md` is not loaded by a plugin install — it is the product for a clone
+install, so `--strict` can never pass here, and any new warning, such as a
+file with no frontmatter `description`, fails) and no directory finding but the
+missing icon; `advice[]` is out of scope, and so are frontmatter field names
+and values, which the validator does not check. It carries the same
+one-fixture-per-failure self-guard, using the real pinned binary where a tree can provoke the
+failure and tiny stub binaries where none can. The expected version is a
+mandatory argument that the job takes from its single pin, so bumping the pin is
+a deliberate PR (the version and its integrity, on adjacent lines) and it shows
+what the newer validator says. The pin is trusted, not proven: a compromised
+pinned binary could forge green as well as red.
 
 ## Releases
 
