@@ -15,7 +15,7 @@ Copy what's useful.
 |---|---|
 | [`CLAUDE.md`](./CLAUDE.md) | Always-on rules Claude Code loads every session: the model-tier table, the three gears, and the hard rules. Deliberately small — the procedure lives in the skill below. |
 | [`skills/`](./skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](./skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure; [`test`](./skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](./skills/example-skill/SKILL.md) is a documented template. |
-| [`agents/`](./agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md) (read-oriented tools, findings-only output), an [`implementer`](./agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](./agents/test-runner.md) specialist, and an [`Explore`](./agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, note that the usual workaround — `CLAUDE_CODE_SUBAGENT_MODEL` — is **not** an Explore-only lever: it outranks every subagent's `model:` frontmatter, so it would silently drop the two `opus`-pinned critics onto the fast tier too. Prefer the override file.) |
+| [`agents/`](./agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md) (read-oriented tools, findings-only output), an [`implementer`](./agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](./agents/test-runner.md) specialist, and an [`Explore`](./agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, the environment route does not help: `CLAUDE_CODE_SUBAGENT_MODEL` alone — only a *default* since 2.1.251 — leaves the built-in Explore untouched, and adding `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (2.1.257) moves *every* subagent, the two `opus` critics and this override included. Don't set it; a critic report whose `model:` line isn't `opus` is the sign to check your environment for it. Prefer the override file.) |
 | [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](./.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
 | [`scripts/`](./scripts/) | The leak guard, [`run-stats.sh`](./scripts/run-stats.sh) (the run-stats aggregator), [`ref-check.sh`](./scripts/ref-check.sh), which asserts the docs and the `agents/`+`skills/` tree still name each other correctly, [`version-check.sh`](./scripts/version-check.sh), which asserts a release tag matches the plugin manifest, and [`plugin-validate.sh`](./scripts/plugin-validate.sh), which asserts the plugin tree validates under a pinned Claude Code, with only the expected warnings. **Not** symlinked by the installer — run these from the clone. |
@@ -235,19 +235,23 @@ platform schedule:
   gates are a fixed, reviewable sequence, and a workflow script would put the
   orchestration outside the plan file the approval stop was given.
 
-### Model assumptions — Fable 5.1 / Opus 5.5 era, checked against Claude Code 2.1.284
+### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.284
 
-Three facts that decide how to read the tier table, then cost context and what
-was watched but not adopted (those two carry no version stamp):
+Four facts that decide how to read the tier table, then cost context and what
+was watched but not adopted (those two carry no version stamp). Where a fact
+below was re-checked it says so inline, with its source:
 
 - **The critics pin `opus`, which is not the same as "strongest available".**
-  `best` resolves to Fable (5.1 today, which needs ≥ 2.1.257) where your
-  organization has access to it, *otherwise the latest Opus* (5.5 today) — so
-  on an org with Fable, `best` and `opus` diverge and these agents run the
-  Opus. That is a deliberate cost choice, not
-  an oversight; switch the two `model:` pins to `best` if you'd rather have the
-  ceiling. Watch one edge: `opus` resolves by **provider**, and on Microsoft
-  Foundry it lands on Opus 4.6. Separately, the **`default` setting** varies by
+  Since 2.1.321 `best` resolves to the same model as `opus` (model-config docs'
+  version history; earlier versions resolved it to whatever `fable` does), so it is no longer a way to reach the
+  ceiling — and it is not why the critics sit on Opus. Pinning `opus` rather
+  than `fable` is a deliberate cost choice, not an oversight; switch the two
+  `model:` pins to `fable` if you'd rather have the ceiling (Fable 5.2 needs
+  ≥ 2.1.321, and your organization has to have access to it — then confirm the
+  critics' reports open with `model: fable`, and treat a critic that fails to
+  spawn as a failed gate). Watch two edges: `opus` resolves by **provider**, and
+  on Microsoft Foundry it lands on Opus 4.6; and in a Claude apps gateway session
+  `fable` is Fable 5, not 5.2, unless `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. Separately, the **`default` setting** varies by
   **account type** — a different axis from the alias, and easy to conflate. A
   copy of that table used to live here (Sonnet 5 on Pro, Team Standard and
   Enterprise seats) and went stale with the 5.5 lineup, which is why it no
@@ -256,24 +260,39 @@ was watched but not adopted (those two carry no version stamp):
   tables rather than trusting a copy here.
 - **A report line naming a previous Opus is expected, not a routing bug.**
   The frontier models run cybersecurity and biology safety classifiers. A
-  cybersecurity-flagged request re-runs on an older model — per the
-  CHANGELOG, Fable and Opus 5.5 step down through Opus 5 to Opus 4.8, and
-  Sonnet 5.5 to Sonnet 5 — and a biology-flagged one refuses outright with no
-  fallback. Don't confuse that chain with the per-model `fallback_3p` table in
-  the build (Fable 5.1 → Fable 5 → Opus 5.5 → Opus 5, checked in 2.1.284):
-  that one is third-party-provider *availability* fallback, a different
+  flagged request re-runs on an older model — per the model-config docs
+  (2.1.332), Fable models and Opus 5.5 send biology-flagged requests to Opus 5
+  and cybersecurity-flagged ones to Opus 4.8; Sonnet 5.5 re-runs
+  cybersecurity-flagged requests on Sonnet 5; Opus 5 sends cybersecurity flags to
+  Opus 4.8 — while a biology-flagged request on Sonnet 5.5 or Opus 5 refuses
+  outright with no fallback. Don't confuse that chain with the per-model
+  `fallback_3p` table in the build (Fable 5.1 → Fable 5 → Opus 5.5 → Opus 5,
+  checked in 2.1.284; not re-checked): that one is third-party-provider *availability* fallback, a different
   mechanism, and does not corroborate the classifier chain. Critically, **the session then continues
   on the fallback model until you run `/model`** — so a security review that
   trips the classifier can leave the rest of the session downgraded, which is
-  exactly why every agent report opens with a `model:` line. Under an
-  `availableModels` allowlist that excludes the fallback target the request
-  ends in a refusal instead, leaving the session's model unchanged — a
-  different failure mode with the same cause. Turning the automatic switch off
+  exactly why every agent report opens with a `model:` line. When an
+  `availableModels` or `deniedModels` list (or `ANTHROPIC_DEFAULT_OPUS_MODEL`)
+  leaves only an older Opus, or none, the flagged request retries on another
+  model rather than ending in a refusal (since 2.1.314; earlier it refused) —
+  so check the `model:` line there too. Turning the automatic switch off
   in `/config` makes a flagged request pause and ask instead. `claude
   --safe-mode` tells you whether **your customizations** are the trigger — it
   disables CLAUDE.md, skills, MCP servers, hooks *and this repo's agents*,
   while git status and directory names still load, so it does not rule out the
   repository's own content.
+- **The built-in `Explore` is capped at Opus on first-party, not on every
+  provider.** Since 2.1.198 it inherits the session model rather than running
+  on Haiku. With a Claude subscription, an Anthropic Console account, or an LLM
+  gateway reached through `ANTHROPIC_BASE_URL`, that inheritance is capped at
+  Opus; on Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry,
+  Claude Platform on AWS or a Claude apps gateway it stays on Fable when the
+  session runs Fable (sub-agents docs, 2.1.332). A model ID Claude Code doesn't
+  recognize, behind a proxy, is inherited uncapped (fixed in 2.1.284). So the fast-tier override saves some on
+  first-party and most on those providers. Related, for the fast tier:
+  `haiku` is Haiku 4.5 on Bedrock, Vertex, Foundry, Claude Platform on AWS and
+  Claude Models on Google Cloud (Anthropic managed), but Haiku 5.5 on the
+  Anthropic API (since 2.1.293) — which one answers depends on the provider.
 - **Effort carries over between models.** Opus 5.x does *not* reset to its own
   default when you switch to it — a level you previously set carries over, and
   `low`/`medium`/`high`/`xhigh` persist across sessions once set interactively

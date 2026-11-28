@@ -3,11 +3,15 @@ name: Explore
 description: >-
   Fast read-only codebase exploration — file reads, "where is X / what does Y
   do" searches, mapping a subsystem before planning. Pinned to the fast tier:
-  since v2.1.198 the built-in Explore inherits the session model, so on a
-  frontier session un-pinned exploration reads at frontier prices. This
-  override keeps discovery cheap.
+  the built-in Explore doesn't run on it, so this override keeps discovery cheap.
 tools: Read, Grep, Glob, Bash
 model: haiku
+# omitClaudeMd because the root CLAUDE.md promises Explore never receives it, but the
+# docs state that only for the built-in; this makes it true for the override too
+# (needs >= 2.1.271; older versions ignore the key). Trade-off, accepted: like the
+# built-in, the override no longer sees a project's CLAUDE.md or CLAUDE.local.md, so
+# its guards are its own body, the settings.json permissions and managed policy.
+omitClaudeMd: true
 # effort omitted on purpose: the fast tier's model (Haiku) doesn't take an effort
 # level, so a pin here would be dead frontmatter. Intended `low` is recorded in the
 # README; re-add `effort: low` if the fast tier moves to an effort-capable model.
