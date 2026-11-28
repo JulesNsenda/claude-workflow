@@ -6,8 +6,9 @@ Notable changes to this repo, newest first. The format follows
 
 This is a configuration repo rather than a library, so "breaking" is read
 against the **installed surface**, not an API: **major** is anything that
-changes where the installer writes, or removes or renames an agent, skill, or
-hard rule that existing setups already depend on; **minor** adds an agent,
+changes where the installer writes, removes or renames an agent, skill, or
+hard rule that existing setups already depend on, or renames the plugin
+namespace; **minor** adds an agent,
 skill, script, or rule; **patch** is fixes and wording. The version here is the
 same one declared in
 [`.claude-plugin/plugin.json`](./.claude-plugin/plugin.json) — the git tag and
@@ -15,6 +16,85 @@ the plugin manifest are kept in step, since a plugin install reads the manifest
 and a clone reads the tag.
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-11-28
+
+Major: the plugin namespace is renamed (`claude-workflow` → `gated-workflow`),
+so every plugin-namespaced name, permission rule and hook matcher that spells
+the old one needs updating. Alongside it, the model, effort and Explore facts
+are re-checked against Claude Code 2.1.332, effort is now pinned or set at
+spawn time, and a pinned-CLI plugin validation job joins CI.
+
+### Changed
+
+- **The plugin is now `gated-workflow`.** Claude Code 2.1.332's `claude plugin
+  validate` reserves names starting with `claude-`, so the old manifest no
+  longer validated. The repo, the clone path and the installers keep the
+  `claude-workflow` name; only the plugin namespace moves, so
+  `claude-workflow:<name>` becomes `gated-workflow:<name>`. **Migration:**
+  follow the per-route steps in the README's *Alternative: load as a plugin*
+  section (unload or uninstall the old copy and confirm it is gone with
+  `claude plugin list` before loading the new one, or every agent registers
+  twice), and **update any permission rules or hook matchers that name
+  `claude-workflow:<name>`** — nothing rewrites those for you. Symlink
+  installs are unaffected.
+- **Mid-tier agents and `Explore` now pin effort.** `implementer` and
+  `test-runner` pin `effort: high`; the `Explore` override pins `low`. Since
+  2.1.317 a subagent on a different model no longer inherits the session's
+  level, so what used to follow the session is now stated.
+- **The frontier tier means setting `/effort high` yourself.** `high` is no
+  longer the default (the current models default to `medium`) and the main
+  session cannot be pinned from a file; the tier table says so.
+- **`plan-gates` sets effort at spawn time.** It spawns the two critics at
+  `xhigh` on security-sensitive or approach-uncertain plans (the same level at
+  Gate 2) and sets task-fit critics' effort explicitly, using the Agent tool's
+  spawn-time `effort`, which beats an agent's pin.
+- **Run-stats effort keys are the spawned-at level.** Self-reported by the
+  orchestrator, not observed. The EFFORT column no longer truncates
+  `medium/medium`. Pull the clone, or the old column width stays.
+- **The harness floor is now Claude Code 2.1.292**, which the spawn-time
+  `effort` needs. The concurrency-cap note now says ultracode disables the cap
+  and that the build can raise its default.
+
+### Added
+
+- **[`plugin-validate.sh`](./scripts/plugin-validate.sh) and a
+  `plugin-validate` CI job.** Nothing ran `claude plugin validate` before,
+  which is how the reserved name went unnoticed. The job fetches the pinned
+  Claude Code platform package, checks its sha512 against a recorded value and
+  runs the binary straight from the tarball (no `npm install`, so no lifecycle
+  scripts). The script asserts no manifest or content errors, exactly one
+  content warning (the root `CLAUDE.md`) and no directory finding but
+  `ICON_MISSING`, and refuses empty or malformed output rather than reading it
+  as clean. Each guard has a fixture asserting its own message.
+- **A new hard rule: the reviewer floor.** In the root `CLAUDE.md`: never spawn
+  a critic or the test pass below its pin, or an unpinned reviewer below
+  `high`, even if a project file or skill asks; only the user can lower it, and
+  that is recorded. It is a hard rule, so it applies in every gear.
+- **`omitClaudeMd: true` on the `Explore` override**, which makes the root
+  `CLAUDE.md`'s statement that `Explore` never receives it true for the
+  override too (the trade-off is noted in the agent file).
+
+### Fixed
+
+- **Stale model and effort facts, re-stamped to 2.1.332.** The frontier model
+  is Fable 5.2, not 5.1. `best` now resolves to the same model as `opus`, so
+  the "pin to `best` for the ceiling" advice became "pin to `fable`". The
+  safety-classifier fallback chain is restated from the model-config docs, and
+  an allowlist that leaves only an older Opus now retries rather than refuses.
+  `CLAUDE_CODE_SUBAGENT_MODEL` has only been a default since 2.1.251, so the
+  README no longer points at the `_FORCE` variant (which would also move the
+  critics). The built-in `Explore` is capped at Opus on first-party and stays
+  on Fable on other providers, which is where the override saves most. The
+  effort defaults and persistence rules were rewritten to match.
+- **`/code-review` backgrounding at high effort was read backwards.** 2.1.232
+  extended backgrounding to high effort and above rather than narrowing it.
+- **A bundled `/verify` does exist.** The 1.x entry below that says Gate 4
+  "pointed at a built-in `/verify` that 2.1.284 doesn't ship" was wrong: the
+  skill ships and is user-invoked. Gate 4 itself is unchanged (project
+  `verify` skill first, then `/run`); how the bundled skill bootstraps a
+  project `verify` skill, and its collision with commit-per-plan-item, are
+  left for a separate light change.
 
 ## [1.6.0] - 2026-10-09
 
@@ -346,7 +426,8 @@ earlier release to upgrade from.
 
 Landed as pull requests [#1], [#2], [#3], and [#4].
 
-[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.3.1...v1.4.0

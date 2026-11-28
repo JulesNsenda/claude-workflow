@@ -200,8 +200,8 @@ re-cut.
 
 `CHANGELOG.md` is a third carrier and is **not** guarded — a tag with no matching
 changelog heading still passes. That leg is a human check. For this repo semver
-reads against the *installed surface*: **major** moves where the installer writes
-or removes/renames an agent, skill, or hard rule; **minor** adds an agent, skill,
+reads against the *installed surface*: **major** moves where the installer writes,
+removes/renames an agent, skill, or hard rule, or renames the plugin namespace; **minor** adds an agent, skill,
 script, or rule; **patch** is fixes and wording.
 
 The drift check only sees one direction (repo to live), so a `settings.json`
