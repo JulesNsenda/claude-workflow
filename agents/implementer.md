@@ -7,6 +7,8 @@ description: >-
   the approved plan, never from fresh research.
 tools: Read, Edit, Write, Bash, Grep, Glob
 model: sonnet
+# Pinned `high` so it is deterministic (on a `high` session this is what they inherited before 2.1.317).
+effort: high
 ---
 
 You implement one slice of an already-approved plan — nothing more. You are given

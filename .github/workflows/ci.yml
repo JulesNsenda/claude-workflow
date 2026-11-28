@@ -1098,6 +1098,18 @@ jobs:
           expect 'escaped both passes     33.3%  (1/3)' 'fixture 75 (the headline carries escaped alone)'
           expect 'escaped incl. found after merge   50.0%  (2/4, 1 runs)' 'fixture 75 (the late line adds escaped_late to escaped and to the base)'
 
+          # 76 - the EFFORT column is wide enough for the longest value pair the
+          # format allows, medium/medium (13 characters; xhigh/mixed is 11). It
+          # was 9 wide, which cut it to medium/me. Asserted with the next column
+          # attached, in both the header and the row, so the cell is whole and
+          # the header was widened with it, not merely a prefix of something longer.
+          fresh
+          { head_run; block 2026-10-05 wide-effort | sed -e 's/^effort_plan: high$/effort_plan: medium/' -e 's/^effort_diff: high$/effort_diff: medium/'; } > "$fx/a.md"
+          run
+          one_run 'fixture 76 (the medium run counts)'
+          expect 'medium/medium 1/0/0' 'fixture 76 (the EFFORT cell is not truncated)'
+          expect 'EFFORT        PLAN a/r/d' 'fixture 76 (the EFFORT header is as wide as the cell)'
+
           exit "$fail"
 
   ref-check:

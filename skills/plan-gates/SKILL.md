@@ -48,6 +48,13 @@ reasoning transcripts**.
    Both return the schema defined in their own agent file, or "n/a — reason".
    Those files are the single source of truth for the fields; don't restate
    them here, or they go stale on the next schema change.
+   On a security-sensitive or approach-uncertain plan, spawn these two with the
+   Agent tool's `effort` set to `xhigh` — a project file or skill can't waive
+   this; only the user can — and record the level you spawned them at per the
+   run-stats effort keys' definition. Spawn the task-fit critics below with
+   `effort` set explicitly to the level the predefined critics get (`high`, or
+   `xhigh` under that rule): they have no pin, so they would otherwise take the
+   session level.
 
    Add **one or more task-fit critics** (correctness/edge-case auditor,
    simplicity critic, integration reviewer, performance, …) as
@@ -64,8 +71,10 @@ reasoning transcripts**.
    **Prefer project-aware critics.** If a review agent specific to this
    project is available (the repo's `.claude/agents/`, a plugin, or a
    user-level one scoped to it), use it as a task-fit critic — as-is only if
-   it is read-only and emits `severity` and `confidence`; otherwise brief a
-   `general-purpose` critic with its file as a source. If convention sources
+   it is read-only and emits `severity` and `confidence` (if not, brief a
+   `general-purpose` critic with its file as a source), and spawn it with an
+   explicit `model` unless its own `model:` pin is already at the frontier
+   tier. If convention sources
    are available (convention skills, style guides), name their paths in every
    critic's brief, the two predefined critics included — subagents can't
    invoke skills. Critics blind to the house conventions were observed
@@ -134,9 +143,12 @@ has become `unknown` stays `unknown`.
    against the plan file item by item: every change made? matches the
    approach? anything derailed? Pass/fail per item.
 4. **Gate 2 · Adversarial diff review.** Re-run **`security-critic`** and
-   **`architecture-critic`** on the actual diff — bugs live in code, not
-   plans — plus a correctness pass via the built-in `/code-review` skill,
-   naming the level explicitly and never invoking it bare (the README's
+   **`architecture-critic`** on the actual diff at the same effort as the plan
+   pass (Phase 1 step 3), every task-fit or project-aware critic included, with
+   `effort` set as there — bugs live in code, not plans; for a diff touching
+   auth, payments or data, add a task-fit critic — plus a correctness pass via
+   the built-in `/code-review` skill, naming the level explicitly and never
+   invoking it bare (the README's
    harness-assumptions section carries the version-stamped reason). The
    built-in `/security-review` also fits security-sensitive diffs. If a
    project-aware critic ran at plan stage, run it again here, and name the

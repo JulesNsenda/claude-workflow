@@ -469,12 +469,12 @@ END {
     exit 0
   }
 
-  printf "%-11s %-24s %-5s %-9s %-10s %-10s %4s %6s %-9s %-8s\n", \
+  printf "%-11s %-24s %-5s %-13s %-10s %-10s %4s %6s %-9s %-8s\n", \
          "DATE", "SLUG", "GEAR", "EFFORT", "PLAN a/r/d", "DIFF a/r/d", "ESC", "AGENTS", "GATES", "FROM"
   for (i = 1; i <= n; i++)
-    printf "%-11s %-24s %-5s %-9s %-10s %-10s %4s %6s %-9s %-8s\n", \
+    printf "%-11s %-24s %-5s %-13s %-10s %-10s %4s %6s %-9s %-8s\n", \
       substr(row[i, "date"], 1, 11), substr(row[i, "slug"], 1, 24), substr(row[i, "gear"], 1, 5), \
-      substr(row[i, "effort_plan"] "/" row[i, "effort_diff"], 1, 9), \
+      substr(row[i, "effort_plan"] "/" row[i, "effort_diff"], 1, 13), \
       substr(cell(i, "plan"), 1, 10), substr(cell(i, "diff"), 1, 10), \
       substr(row[i, "escaped"], 1, 4), substr(row[i, "agents_spawned"], 1, 6), \
       substr(gd[i], 1, 9), substr(row[i, "escalated_from"], 1, 8)

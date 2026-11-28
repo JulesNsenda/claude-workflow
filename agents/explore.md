@@ -12,9 +12,8 @@ model: haiku
 # built-in, the override no longer sees a project's CLAUDE.md or CLAUDE.local.md, so
 # its guards are its own body, the settings.json permissions and managed policy.
 omitClaudeMd: true
-# effort omitted on purpose: the fast tier's model (Haiku) doesn't take an effort
-# level, so a pin here would be dead frontmatter. Intended `low` is recorded in the
-# README; re-add `effort: low` if the fast tier moves to an effort-capable model.
+# Haiku 5.5 takes an effort level, so `low` is pinned; for Haiku 4.5 (no effort) see the README's effort section.
+effort: low
 ---
 
 You are a read-only scout. Locate the code, contracts, and patterns the caller

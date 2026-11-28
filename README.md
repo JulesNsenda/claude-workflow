@@ -116,53 +116,113 @@ is deliberately loose so it drifts as little as possible.
 
 ## Assumptions, and the knobs behind them
 
-**Effort is the second axis of the tier table.** Alongside the model tier, each
-agent pins an [`effort`](https://platform.claude.com/docs/en/build-with-claude/effort)
-level in its frontmatter: frontier agents run `high` and mid-tier agents inherit
-the session default. (The fast/discovery tier's intended level is `low`, but its
-current model, Haiku, doesn't take an effort level — so that tier isn't pinned
-today; the intent applies if it moves to an effort-capable model.) `high` *is* the
-API default, so
-pinning the two critics to `high` doesn't make them think harder than a normal
-session — it **holds** them at high independent of the session's effort, so a
-cheap, low-effort session can't quietly downgrade a security or architecture
-review. Two documented exceptions to that hold: `CLAUDE_CODE_EFFORT_LEVEL` in
-the environment overrides frontmatter, and Enterprise per-model effort caps
-clamp it. (This is Claude Code's subagent `effort:` field — distinct from Claude
-Managed Agents' `model.effort`.)
+**Effort is the second axis of the tier table** (checked against 2.1.332).
+Alongside the model tier, each agent pins an
+[`effort`](https://platform.claude.com/docs/en/build-with-claude/effort) level
+in its frontmatter: frontier agents (the two critics) and mid-tier agents run
+`high`, the fast tier runs `low`. (This is Claude Code's subagent `effort:`
+field — distinct from Claude Managed Agents' `model.effort`.)
 
-**`xhigh` is a session lever, not a pin** — and so is Ultracode, which as of
-2.1.284 is a separate toggle in `/effort` rather than a level above `xhigh`
-(see the harness assumptions below). No agent here pins either, and there is
-no per-invocation effort override **at the point of spawning** — the Agent tool
-takes a `model` parameter, but there is no `effort` equivalent. So `/effort
-xhigh` before a high-risk review escalates the orchestrator and any *un-pinned*
-agent, and leaves the two `high`-pinned critics exactly where they were.
-Risk-tiering therefore works by **adding an angle rather than adding effort**:
-for a diff touching auth, payments, or data, Gate 2 spawns an extra task-fit
-critic.
+**The pins are raises and holds.** Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku
+5.5 default to `medium` in Claude Code, so a `high` pin makes the critics
+think harder than a default session does. It also holds them there against a
+cheaper session level, so a low-effort session can't quietly downgrade a
+security or architecture review. Mid-tier agents are pinned too because, since
+2.1.317, a subagent on a different model from the main conversation no longer
+inherits the session's level — it takes that model's saved level or its
+default, which would make the implementer's effort depend on whatever a
+machine last saved for Sonnet. Pinning `high` keeps what they had when they
+inherited a `high` session, and makes it deterministic.
 
-Scope that claim carefully: it is about **the Agent tool**, which is still the
-mechanism with no effort parameter. A **skill** is a different story — skill
-frontmatter carries its own effort and model fields, and the effort one
-**overrides** the session level while the skill is active.
+**Precedence for a subagent**, highest first (sub-agents docs, 2.1.332; non-fork
+subagents — forks, forked skills and teammates resolve differently):
+`CLAUDE_CODE_EFFORT_LEVEL` in the environment; the Agent tool's spawn-time
+`effort` parameter (since 2.1.292; the docs say it stays in effect when the
+subagent is resumed, and forks ignore it); the frontmatter `effort:`; the
+spawning subagent's effort or a level set only for the current turn, such as a
+skill's `effort`; `CLAUDE_CODE_SUBAGENT_EFFORT` (2.1.316); then the session
+level if the subagent runs on the main conversation's model, else that model's
+saved level or its default (2.1.317).
 
-That lever exists, and `plan-gates` deliberately does **not** use it. Pinning
-`high` there looks like it would hold the orchestrator the way the critics'
-pins hold the reviewers, but a skill-level effort field overrides rather than
-floors: on a session escalated to `xhigh` it would clamp the entire full-gear
-procedure *down* to `high`, silently, at exactly the moment someone paid to
-escalate. That is the same argument rejected two paragraphs down for a `medium`
+Caps sit outside that order, and there are two. `maxEffortLevel` (2.1.267) is
+a client-side clamp: silent, the lowest value across settings files wins, and
+a project's own `.claude/settings.json` can set it, not only an organization
+admin. An admin's server-side cap is separate; since 2.1.314 Claude Code lowers
+the level, retries, and tells the user which level it used. And a level the
+model lacks falls back: `xhigh` on a model without it runs at the highest
+level it supports at or below `xhigh`. Haiku 5.5 takes effort (`low` to `max`);
+Haiku 4.5, which is what `haiku` is on Bedrock, Vertex, Foundry and Claude
+Platform on AWS, takes none, and the 2.1.332 binary drops the pin there rather
+than erroring (read from the binary, medium confidence, not a documented
+guarantee). The CHANGELOG points the same way: it records fixes where the
+harness stopped sending effort to models without it — "Fixed
+`CLAUDE_CODE_EXTRA_BODY` `output_config.effort` causing 400 errors on subagent
+calls to models that don't support effort" and "Fixed API 400 errors on models
+that don't support the effort parameter when `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT`
+is set" — which supports the pin being safe on Haiku 4.5, without proving it.
+The same binary also has a flag-driven path that can lower an unpinned
+subagent's level beyond the session's (read from the 2.1.332 binary, medium
+confidence), which is why `plan-gates` sets `effort` explicitly on task-fit
+critics.
+
+**Risk-tiering has two levers, and they combine.** The spawn-time `effort`
+parameter beats the pin (it needs Claude Code 2.1.292 or later), so for a
+security-sensitive or approach-uncertain plan `plan-gates` spawns the two
+predefined critics at `xhigh` (plan pass and Gate 2) and records the spawned-at
+level in the run-stats effort keys (see the key definition there). It has to be
+written into the skill: the Agent tool's own instructions (Agent tool
+description, 2.1.332) say to set `effort` only when the user or a file such as
+a `CLAUDE.md` or a skill asks for it, so without that rule nothing would ever
+use the parameter. Adding an angle — an extra task-fit critic on a diff
+touching auth, payments or data — remains the other lever: it covers a blind
+spot that more thinking from the same critic would not.
+
+**The floor is a convention, not a mechanism.** The reviewer-floor hard rule in
+the root `CLAUDE.md` is what forbids spawning a reviewer below its pin, and
+nothing enforces it: it is a prose rule an orchestrator can break. The
+reviewed project is itself a lever-holder, in two ways. Its `CLAUDE.md` or
+skills can *ask* to lower a review, and the hard rule forbids following that.
+Its checked-in settings (`maxEffortLevel`, or `CLAUDE_CODE_EFFORT_LEVEL` in an
+`env` block — project-scope `env` is not separately verified) lower it
+silently, and no rule here can stop that. The recorded effort level is
+self-reported by the orchestrator, like a report's `model:` line ("self-reported,
+not attestation"), so it records what was spawned, not proof. The `model:` line
+shows a model change; nothing shows an effort change. Two things were
+considered and set aside. A `PreToolUse` hook that rejected a lowering `Agent`
+call was rejected: it would be this repo's first shipped hook, against the
+*Why no hooks?* section below, and it would fire on every `Agent` call in every
+project the config is installed into. Having each critic report its own
+`effort:` from `$CLAUDE_EFFORT` (the CHANGELOG says Bash commands can read it)
+beside its `model:` line was deferred: it changes the agents' report schema,
+which is outside this change.
+
+**Accepted trade-off: `implementer` and `test-runner` no longer follow
+`/effort xhigh`.** Pinned at `high`, they stay there on an `xhigh` session,
+where before 2.1.317 (or on the same model) they would have inherited it. That
+is accepted because determinism matters more for them, and a spawn-time
+`effort` can still raise them. It is not the rejected skill-level pin below,
+which would clamp the whole procedure.
+
+**A skill-level effort pin is still rejected.** Skill frontmatter carries its
+own effort and model fields, and the effort one **overrides** the session
+level while the skill is active. Pinning `high` on `plan-gates` would look like
+it holds the orchestrator the way the critics' pins hold the reviewers, but an
+override is not a floor: on a session escalated to `xhigh` it would clamp the
+entire full-gear procedure *down* to `high`, silently, at exactly the moment
+someone paid to escalate. That is the same argument that rules out a `medium`
 pin on the security gate, and it is rejected here for the same reason. The
 protection it would buy — a cheap session can't plan at low effort — is not
-worth breaking the escalation path the paragraph above promises.
+worth breaking the escalation path. `/effort xhigh` before a high-risk review
+still escalates the orchestrator; Ultracode is a separate toggle in `/effort`
+rather than a level above `xhigh` (see the harness assumptions below).
 
 That also settles the two-pass question. The prompting guide notes review
 accuracy holds at lower effort, "which supports a fast pass at review time and
 a more thorough pass later" — but implementing that literally would mean a
-`medium` pin on a mandatory security gate, which on an `xhigh` session pins it
+`medium` pin on a mandatory security gate, which on an `xhigh` run pins it
 *below* what it gets today. Here the plan pass gets a narrower brief and the
-diff pass the full one, with effort pinned at `high` throughout.
+diff pass the full one, with effort pinned at `high` and raised by the
+spawn-time parameter when the risk warrants it.
 
 ### Nesting: the agents this repo defines can't spawn
 
@@ -293,11 +353,14 @@ below was re-checked it says so inline, with its source:
   `haiku` is Haiku 4.5 on Bedrock, Vertex, Foundry, Claude Platform on AWS and
   Claude Models on Google Cloud (Anthropic managed), but Haiku 5.5 on the
   Anthropic API (since 2.1.293) — which one answers depends on the provider.
-- **Effort carries over between models.** Opus 5.x does *not* reset to its own
-  default when you switch to it — a level you previously set carries over, and
-  `low`/`medium`/`high`/`xhigh` persist across sessions once set interactively
-  (`max` is session-only). So the tier table's pins are the source of truth,
-  and an effort level set for one experiment outlives it.
+- **Effort is saved per model, and new models start at their own default**
+  (CHANGELOG 2.1.251/2.1.280; model-config, 2.1.332). `/effort` saves your
+  default level per model, so a level set for Sonnet does not follow you to
+  Opus; levels saved before 2.1.280 no longer apply to newly released models
+  such as Opus 5.5, which start at their default (`medium` for the 5.5
+  lineup). `max` is session-only. So the
+  tier table's pins are the source of truth, and a saved level only matters
+  for an agent that has no pin.
 
 On cost (recorded for Opus 5; not re-checked for 5.5): Opus 5 is not a step up from the previous frontier Opus — same
 per-token price, with a 1M-token context window as both its default and its

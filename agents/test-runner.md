@@ -8,6 +8,8 @@ description: >-
   feature work.
 tools: Bash, Read, Edit, Write, Grep, Glob
 model: sonnet
+# Pinned `high` so it is deterministic (on a `high` session this is what they inherited before 2.1.317).
+effort: high
 # No `Skill` in `tools:` above, and that is the design — omitting it is exactly
 # how the harness denies skill invocation, and this agent's whole brief is
 # "tests only, no scope creep". Consequence for the body below: it cannot defer
