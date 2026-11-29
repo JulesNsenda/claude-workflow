@@ -48,9 +48,11 @@
 #     probe, which is case-blind on NTFS and case-sensitive on CI runners
 #   - exemptions (built-ins / template placeholders, no file by design):
 #     general-purpose, code-review, security-review, verify, run, my-skill
-#     (`verify` stays although no built-in carries that name as of 2.1.284:
-#     plan-gates now names it as a *project* skill, which a target repo may
-#     define and this one does not)
+#     (`verify` stays: as of 2.1.332 it is also a bundled skill — the commands
+#     reference lists /verify — and plan-gates names it as a *project* skill
+#     too, which a target repo may define and this one does not. Either way
+#     there is no file for it here. Re-checked 2.1.332; the older "no built-in
+#     carries that name" reason was false)
 #
 # Never fails open: asserts the inventory is non-empty, that at least one
 # backtick token was extracted from the forward corpus, that at least one of

@@ -71,8 +71,8 @@ escalated_from: none
 |---|---|---|
 | `date`, `slug` | Match the plan filename. | plan written |
 | `gear` | `full` or `light`. Anything else is listed by file:line and the run is left out of the ratios. | plan written (full) / close (light) |
-| `effort_plan` | Effort the critics ran at in the plan pass. Re-count if the plan is revised and re-reviewed before approval. | plan written |
-| `effort_diff` | Effort the critics ran at in the diff pass. `mixed` if a later pass ran at a different effort. | each Gate 2 triage |
+| `effort_plan` | Effort level the two predefined critics (`security-critic`, `architecture-critic`) were **spawned at** in the plan pass: the level the orchestrator spawned them at, self-reported like a `model:` line, not attestation. Task-fit critics are out of scope of this key. Re-count if the plan is revised and re-reviewed before approval. | plan written |
+| `effort_diff` | As `effort_plan`, for the diff pass: the level the two predefined critics were spawned at, defined as for `effort_plan`. `mixed` if a later pass ran at a different effort. | each Gate 2 triage |
 | `findings_plan_actioned` | Findings that changed the work. Re-count the `findings_plan_*` keys if the plan is revised and re-reviewed before approval. | plan written |
 | `findings_diff_actioned` | Findings that changed the work. Running totals across passes, counting each distinct finding once: one raised again in a later pass is not re-added. | each Gate 2 triage |
 | `findings_plan_rejected` | Findings consciously rejected **with a written reason**. Not a failure — this is the critic-noise signal. | plan written |

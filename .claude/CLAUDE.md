@@ -19,19 +19,38 @@ belong there — it belongs in this file. Treat the same way: `settings.json`,
 ## Commands
 
 There is **no test framework and no build**. CI (`.github/workflows/ci.yml`) is
-eight jobs, each an inline script block (the Windows drift job is a two-leg
+nine jobs, each an inline script block (the Windows drift job is a two-leg
 matrix, Windows PowerShell 5.1 and PowerShell 7, and its steps are PowerShell).
 Everything below runs from the repo root.
 
 ```bash
-# Lint — exactly the six files CI checks
-shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh
+# Lint — exactly the seven files CI checks
+shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh
 
 # Docs <-> agents/skills cross-references (CI invokes it as `sh`, not bash — POSIX is a real constraint)
 sh scripts/ref-check.sh
 
 # Release tag vs plugin manifest; the tag argument is bare (v1.0.0), never refs/tags/v1.0.0
 sh scripts/version-check.sh v1.0.0
+
+# Plugin manifest vs a PINNED Claude Code's `claude plugin validate` (needs jq). CI fetches the exact
+# tarball it pins (the plugin-validate job in ci.yml: `npm pack @anthropic-ai/claude-code-linux-x64@<pin>`,
+# check its sha512 against the integrity recorded there, untar, run package/claude directly — no npm
+# install, so no lifecycle scripts). Locally, either do the same, or point the script at an installed
+# claude. The version argument is mandatory (the pin lives only in ci.yml, as an env var next to its
+# integrity); only the PINNED version's verdict is authoritative — another version may legitimately warn more.
+# Read the pin from ci.yml, so a local claude of any other version fails at check 1 instead of passing:
+# CI validates a fresh checkout (the plugin-validate job's last step); `git archive HEAD` is the local
+# equivalent: COMMITTED files only (uncommitted edits and untracked files are not seen). `.` would also see
+# docs/, local .claude/ files and uncommitted agents/skills, and an extra content warning fails check 5 where
+# CI passes. For a working-tree check, pipe `git ls-files -co --exclude-standard -z` through
+# `tar --null -T - -c` instead (it fails on tracked files you deleted without `git rm`). No trap: Ctrl-C
+# mid-run leaves the extracted copy in $TMPDIR.
+pin=$(sed -n "s/^ *CLAUDE_PIN_VERSION: *['\"]\{0,1\}\([0-9.]*\).*/\1/p" .github/workflows/ci.yml)
+if [ -z "$pin" ]; then echo "no pin extracted from ci.yml — run from the repo root" >&2; false
+else t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-validate.sh "$(command -v claude)" "$t" "$pin"; rc=$?; rm -rf "$t"; [ "$rc" -eq 0 ]; fi
+# Non-authoritative variant (trusts whatever claude you have; a green here proves nothing about the pin):
+# the same recipe with "$(claude --version | cut -d' ' -f1)" in place of "$pin"
 
 # Plan-file stats parser, against the tracked fixture CI uses
 mkdir -p /tmp/plans-fixture && cp scripts/run-stats.example.md /tmp/plans-fixture/
@@ -133,9 +152,24 @@ In those three, they are not:
 4. **README relative links must exist**; absolute targets and any `..` component
    are rejected outright.
 
-Every check also **fails loudly on an empty result** (zero inventory, zero
-tokens, zero classified tokens, zero README links) rather than reporting a
-false clean pass.
+Every `ref-check.sh` check also **fails loudly on an empty result** (zero
+inventory, zero tokens, zero classified tokens, zero README links) rather than
+reporting a false clean pass.
+
+`scripts/plugin-validate.sh` (the plugin-validate job) is a separate check with
+its own invariants, which file moves and new files break just as easily as
+prose edits. It too refuses to read nothing as clean: no validator stdout, no
+`directory.findings`, and zero content warnings are each a failure, not a pass.
+
+5. **Exactly one content warning, and it is the root `CLAUDE.md` one.** So the
+   root `CLAUDE.md` cannot be moved or renamed, and no file can be added that
+   draws a second warning, without editing the script.
+6. **Every agent, skill and command needs parseable frontmatter with a
+   `description`.** A missing block or description is a content warning (so
+   rule 5 trips); some unparseable YAML is an outright error.
+7. **No unknown manifest fields** — `plugin.json` warnings must stay empty.
+8. **`ICON_MISSING` is the only directory finding allowed.** Adding an icon file
+   the validator cannot use turns it into `ICON_INVALID`, which fails.
 
 **The CI house rule:** assertions grep for the *specific failure message*, never
 just a non-zero exit. Asserting exit status alone was measured here to let three
@@ -166,8 +200,8 @@ re-cut.
 
 `CHANGELOG.md` is a third carrier and is **not** guarded — a tag with no matching
 changelog heading still passes. That leg is a human check. For this repo semver
-reads against the *installed surface*: **major** moves where the installer writes
-or removes/renames an agent, skill, or hard rule; **minor** adds an agent, skill,
+reads against the *installed surface*: **major** moves where the installer writes,
+removes/renames an agent, skill, or hard rule, or renames the plugin namespace; **minor** adds an agent, skill,
 script, or rule; **patch** is fixes and wording.
 
 The drift check only sees one direction (repo to live), so a `settings.json`

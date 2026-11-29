@@ -103,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lint shell scripts
-        run: shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh
+        run: shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh
 
   run-stats:
     name: run-stats.sh smoke test
@@ -1098,6 +1098,19 @@ jobs:
           expect 'escaped both passes     33.3%  (1/3)' 'fixture 75 (the headline carries escaped alone)'
           expect 'escaped incl. found after merge   50.0%  (2/4, 1 runs)' 'fixture 75 (the late line adds escaped_late to escaped and to the base)'
 
+          # 76 - the EFFORT column is wide enough for the longest value pair the
+          # format allows, unknown/unknown (15 characters; a resumed run can hold
+          # `unknown`, an open one `pending`). It was 9 wide, which cut it to
+          # unknown/u. Asserted with the next column
+          # attached, in both the header and the row, so the cell is whole and
+          # the header was widened with it, not merely a prefix of something longer.
+          fresh
+          { head_run; block 2026-10-05 wide-effort | sed -e 's/^effort_plan: high$/effort_plan: unknown/' -e 's/^effort_diff: high$/effort_diff: unknown/'; } > "$fx/a.md"
+          run
+          one_run 'fixture 76 (the run still counts: effort keys are not ratio counters)'
+          expect 'unknown/unknown 1/0/0' 'fixture 76 (the EFFORT cell is not truncated)'
+          expect 'EFFORT          PLAN a/r/d' 'fixture 76 (the EFFORT header is as wide as the cell)'
+
           exit "$fail"
 
   ref-check:
@@ -1668,6 +1681,379 @@ jobs:
               echo "  not a tag push ($GITHUB_REF) — the real check is not applicable; the fixtures above are this job"
               ;;
           esac
+
+  plugin-validate:
+    name: plugin-validate.sh (manifest ↔ pinned Claude Code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Read-only, restated at job level so a later edit to the workflow-level
+      # block cannot widen it. No cache or artifact consumer exists in this
+      # workflow; keep it that way or revisit this job — ACTIONS_RUNTIME_TOKEN
+      # can write the cache and artifacts regardless of `permissions`.
+      contents: read
+    env:
+      # A background update or telemetry call must not change which validator
+      # runs, or make a green depend on the network.
+      DISABLE_AUTOUPDATER: '1'
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1'
+      # THE PIN. Exactly two things move together when it is bumped, on the
+      # adjacent lines below: the version and its integrity. The script takes
+      # the version as a mandatory argument, and every call here passes this
+      # variable, so there is no third copy to forget. Get the new integrity
+      # from `npm view @anthropic-ai/claude-code-linux-x64@<v> dist.integrity`
+      # AND recompute it from a pack of your own (the openssl line below).
+      # A bump may also need the validator-text substrings in the fixtures step
+      # updated ("is reserved", "Invalid JSON syntax", "Unknown field", ...):
+      # that diff is the point of the PR, it shows what the new validator says.
+      #
+      # Why an exact pin: the validator's rules change between Claude Code
+      # releases (the reserved-name rule that broke this repo's old name is in
+      # no changelog), so an unpinned `latest` would turn this job red on
+      # somebody else's release schedule.
+      #
+      # Why a hash on top of a version: a registry or mirror is not this repo's
+      # to trust, and the hash turns a swapped tarball into a loud failure. It
+      # is trust-on-first-use, though: a second `npm pack` when bumping only
+      # rules out transport corruption, not a bad publish, and a compromised
+      # pinned binary can forge green as well as red (it only ever runs with
+      # this job's read-only, secret-free token). npm registry signatures
+      # (`npm audit signatures`) were considered and not wired in — extra
+      # tooling at bump time for a read-only job.
+      #
+      # `linux-x64` is the glibc build, matching `runs-on: ubuntu-latest`; a
+      # change of runner image or architecture means a different package here.
+      CLAUDE_PIN_VERSION: '2.1.332'
+      CLAUDE_PIN_INTEGRITY: 'sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw=='
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Nothing here pushes, and no step needs the token after checkout.
+          persist-credentials: false
+      - name: Fetch, verify and unpack the pinned Claude Code binary
+        # No setup-node: Node and npm ship on ubuntu-latest, and `npm pack`
+        # only downloads — it runs no lifecycle scripts for a registry spec.
+        # No secrets.* anywhere in this job.
+        #
+        # Why the PLATFORM package and not @anthropic-ai/claude-code: the main
+        # package is a stub whose postinstall copies this binary into place and
+        # nothing else. Unpacking the platform tarball ourselves means no
+        # `npm install` at all, so no install scripts run, and `--ignore-scripts`
+        # (declined: with it the main package's bin stays a stub, so the version
+        # assert would fail) is not needed. The
+        # tarball has no scripts and no dependencies — verified when pinned;
+        # re-check on a bump.
+        #
+        # Packed in a fresh directory outside the checkout so no .npmrc or
+        # lockfile of ours can influence it. Hash is computed with openssl, not
+        # trusted from npm's own output.
+        run: |
+          pin="$RUNNER_TEMP/claude-pin"
+          rm -rf "$pin"; mkdir -p "$pin"; cd "$pin"
+          npm pack "@anthropic-ai/claude-code-linux-x64@$CLAUDE_PIN_VERSION" --silent >/dev/null
+          tgz="anthropic-ai-claude-code-linux-x64-$CLAUDE_PIN_VERSION.tgz"
+          [ -f "$tgz" ] || { echo "::error::npm pack did not produce $tgz"; ls -la; exit 1; }
+          got="sha512-$(openssl dgst -sha512 -binary "$tgz" | base64 -w0)"
+          if [ "$got" != "$CLAUDE_PIN_INTEGRITY" ]; then
+            echo "::error::$tgz integrity mismatch — the tarball is not the one that was pinned"
+            echo "  pinned: $CLAUDE_PIN_INTEGRITY"; echo "  got:    $got"; exit 1
+          fi
+          echo "  ok — $tgz matches the pinned integrity"
+          mkdir x
+          tar -xzf "$tgz" -C x
+          [ -x x/package/claude ] || { echo "::error::package/claude missing or not executable"; ls -la x/package; exit 1; }
+          echo "CLAUDE_BIN=$pin/x/package/claude" >> "$GITHUB_ENV"
+          "$pin/x/package/claude" --version
+      - name: Confirm jq is present
+        # As in the settings-drift job: ubuntu-latest ships jq; the install is a
+        # fallback so an image change cannot turn every check into "jq is required".
+        run: |
+          command -v jq >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y jq; }
+          jq --version
+      - name: Prove every check can fail, one fixture each
+        # Runs on EVERY push and PR (and so on tag pushes, where the job is
+        # ref-agnostic like the rest of this file). Each assertion greps for THAT
+        # check's message, never the exit status alone — the house rule, see the
+        # ref-check and version-guard jobs. Invoked as `sh`, not `bash`.
+        #
+        # Two kinds of fixture, and the split is deliberate:
+        #   - REAL-binary fixtures, built from `git archive HEAD` (no .git, no
+        #     untracked files): they prove the pinned validator really says what
+        #     the script expects it to say, e.g. "is reserved";
+        #   - STUB-binary fixtures (tiny sh scripts printing canned output) for
+        #     the guards no real tree can reach, or can only reach by accident:
+        #     empty stdout, a wrong --version, non-JSON or several JSON values,
+        #     success=true with manifest or content errors, missing or malformed
+        #     fields. The stub baseline is
+        #     asserted CLEAN first, so each variant can only fail for the one
+        #     thing it changes.
+        run: |
+          fx="$RUNNER_TEMP/plugin-validate-fixtures"
+          rm -rf "$fx"; mkdir -p "$fx/base"
+          git archive HEAD | tar -x -C "$fx/base"
+
+          expect_clean() { # $1 = binary, $2 = plugin dir, $3 = label
+            if ! out=$(sh scripts/plugin-validate.sh "$1" "$2" "$CLAUDE_PIN_VERSION" 2>&1); then
+              echo "::error::$3: expected clean but the checker failed:"; printf '%s\n' "$out"; exit 1
+            fi
+            printf '%s\n' "$out" | grep -qF 'plugin-validate: clean' || {
+              echo "::error::$3: did not print the clean line"; printf '%s\n' "$out"; exit 1
+            }
+            echo "  ok — $3"
+          }
+
+          expect_fail() { # $1 = binary, $2 = plugin dir, $3 = label, then every message substring that must appear
+            # The `if`: steps run as `bash -e`, so a bare `out=$(failing-cmd)`
+            # would abort before the assertion below.
+            bin=$1; dir=$2; label=$3; shift 3
+            if out=$(sh scripts/plugin-validate.sh "$bin" "$dir" "$CLAUDE_PIN_VERSION" 2>&1); then
+              echo "::error::$label: checker reported clean but should have failed"; exit 1
+            fi
+            for m in "$@"; do
+              printf '%s\n' "$out" | grep -qF -- "$m" || {
+                echo "::error::$label: expected message not found: $m"
+                printf '%s\n' "$out"; exit 1
+              }
+            done
+            echo "  ok — $label"
+          }
+
+          variant() { rm -rf "$fx/$1"; cp -R "$fx/base" "$fx/$1"; }
+
+          # --- real binary ---
+          variant clean
+          expect_clean "$CLAUDE_BIN" "$fx/clean" 'pristine copy of HEAD passes under the pinned validator'
+
+          # THE FAILURE THIS JOB EXISTS FOR. Two substrings: the script's own
+          # message and the validator's — the latter is what proves the pinned
+          # validator, not just the script, still rejects the reserved prefix.
+          variant reserved
+          jq '.name = "claude-x"' "$fx/base/.claude-plugin/plugin.json" > "$fx/reserved/.claude-plugin/plugin.json"
+          expect_fail "$CLAUDE_BIN" "$fx/reserved" 'reserved plugin name' 'validator reported success=false' 'is reserved'
+
+          # Shares the success=false message with the reserved case, so the
+          # validator's own text is what tells them apart.
+          variant badjson
+          printf '{ "name": ' > "$fx/badjson/.claude-plugin/plugin.json"
+          expect_fail "$CLAUDE_BIN" "$fx/badjson" 'invalid JSON manifest' 'validator reported success=false' 'Invalid JSON syntax'
+
+          # success stays true with a manifest WARNING (unknown field), which is
+          # exactly why check 4 exists.
+          variant manifestwarn
+          jq '.bogusField = 1' "$fx/base/.claude-plugin/plugin.json" > "$fx/manifestwarn/.claude-plugin/plugin.json"
+          expect_fail "$CLAUDE_BIN" "$fx/manifestwarn" 'manifest warning' 'manifest warnings is not an empty list' 'Unknown field'
+
+          # A command file with no frontmatter draws a second content warning.
+          variant twowarn
+          mkdir -p "$fx/twowarn/commands"; printf 'no frontmatter\n' > "$fx/twowarn/commands/zz-fixture.md"
+          expect_fail "$CLAUDE_BIN" "$fx/twowarn" 'second content warning' 'expected exactly 1 content warning' 'found 2' 'commands/zz-fixture.md'
+
+          # Without the root CLAUDE.md there is nothing to warn about: the
+          # product moved, or the validator stopped saying it.
+          variant nowarn
+          rm "$fx/nowarn/CLAUDE.md"
+          expect_fail "$CLAUDE_BIN" "$fx/nowarn" 'zero content warnings' 'expected exactly 1 content warning' 'found 0'
+
+          # Exactly one warning, but not THE one: the count alone would pass.
+          variant wrongwarn
+          rm "$fx/wrongwarn/CLAUDE.md"
+          mkdir -p "$fx/wrongwarn/commands"; printf 'no frontmatter\n' > "$fx/wrongwarn/commands/zz-fixture.md"
+          expect_fail "$CLAUDE_BIN" "$fx/wrongwarn" 'one content warning, but a different one' 'is not the root CLAUDE.md warning'
+
+          # A real icon file the validator cannot use: ICON_INVALID, a WARNING with
+          # success=true — the only thing that stops it shipping is the allowlist.
+          variant badicon
+          printf 'not a png\n' > "$fx/badicon/.claude-plugin/icon.png"
+          expect_fail "$CLAUDE_BIN" "$fx/badicon" 'garbage icon file' 'directory findings other than ICON_MISSING' 'ICON_INVALID'
+
+          # Frontmatter, as measured: a missing `description:` is a content
+          # WARNING (so the exactly-one check trips), unparseable YAML an ERROR.
+          # Field names and values are not checked by the validator at all, so
+          # there is deliberately no fixture for `effort: bogus`.
+          variant nodesc
+          printf -- '---\nname: x\n---\nbody\n' > "$fx/nodesc/agents/implementer.md"
+          expect_fail "$CLAUDE_BIN" "$fx/nodesc" 'agent without a description' 'expected exactly 1 content warning' 'No description in frontmatter'
+          variant badyaml
+          sed -i '2s/.*/name: [unclosed/' "$fx/badyaml/skills/test/SKILL.md"
+          expect_fail "$CLAUDE_BIN" "$fx/badyaml" 'unparseable skill frontmatter' 'validator reported success=false' 'YAML frontmatter failed to parse'
+
+          # The version guard against the REAL binary: the right binary with a
+          # wrong expectation. 2.1.33 is the pin truncated by one digit — it is
+          # what survives if the trailing space in the script's `"$expected "*`
+          # pattern is lost, so a prefix of the real version must be refused.
+          for want in 0.0.1 "${CLAUDE_PIN_VERSION%?}"; do
+            if out=$(sh scripts/plugin-validate.sh "$CLAUDE_BIN" "$fx/clean" "$want" 2>&1); then
+              echo "::error::expected version $want: checker reported clean but should have failed"; exit 1
+            fi
+            printf '%s\n' "$out" | grep -qF 'version mismatch' || {
+              echo "::error::expected version $want: expected message not found"; printf '%s\n' "$out"; exit 1
+            }
+          done
+          echo "  ok — wrong and truncated expected versions rejected"
+
+          expect_fail "$fx/no-such-binary" "$fx/clean" 'binary that cannot be run' 'could not be run'
+
+          # --- stub binaries ---
+          mkstub() { # $1 = name, $2 = --version line, $3 = canned validate stdout
+            printf '%s' "$3" > "$fx/$1.out"
+            printf '#!/bin/sh\nif [ "$1" = --version ]; then echo "%s"; else cat "%s"; fi\n' "$2" "$fx/$1.out" > "$fx/$1"
+            chmod +x "$fx/$1"
+          }
+          good='{"success":true,"manifest":{"errors":[],"warnings":[]},"contents":[{"file":"CLAUDE.md","errors":[],"warnings":[{"path":"root","message":"CLAUDE.md at the plugin root is not loaded as project context. Use a skill instead."}]}],"directory":{"findings":[{"code":"ICON_MISSING","severity":"warning","message":"No icon"}]}}'
+          # The validator reports `.file` as an absolute path, and check 5 now
+          # requires the warning to sit on THIS root's CLAUDE.md, so the stub
+          # baseline names the fixture tree's own root the same way.
+          good=$(printf '%s' "$good" | jq -c --arg f "$(cd "$fx/clean" && pwd -P)/CLAUDE.md" '.contents[0].file = $f')
+          ver="$CLAUDE_PIN_VERSION (Claude Code)"
+
+          mkstub good "$ver" "$good"
+          expect_clean "$fx/good" "$fx/clean" 'stub baseline is clean (every variant below changes one thing)'
+
+          # A notice on STDERR next to a correct version on stdout: only stdout
+          # is compared, so this must stay clean. Folding stderr in (2>&1) turns
+          # it into a false "version mismatch".
+          printf '%s' "$good" > "$fx/noisy.out"
+          printf '#!/bin/sh\nif [ "$1" = --version ]; then echo "update available" >&2; echo "%s"; else cat "%s"; fi\n' "$ver" "$fx/noisy.out" > "$fx/noisy"
+          chmod +x "$fx/noisy"
+          expect_clean "$fx/noisy" "$fx/clean" 'a stderr notice does not disturb the version check'
+
+          # Only the FIRST line of stdout is the version; the rest must not leak
+          # into the clean line.
+          mkstub multiline "$(printf '%s\nsecond line' "$ver")" "$good"
+          out=$(sh scripts/plugin-validate.sh "$fx/multiline" "$fx/clean" "$CLAUDE_PIN_VERSION" 2>&1) \
+            || { echo "::error::multi-line --version: expected clean"; printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out" | grep -qF "plugin-validate: clean — $ver accepts" || {
+            echo "::error::multi-line --version: first line not used alone"; printf '%s\n' "$out"; exit 1
+          }
+          echo "  ok — only the first line of --version is used"
+
+          # The script must hand the validator the two no-phone-home variables
+          # even when its caller has not set them (the job sets them too, so
+          # they are unset here on purpose).
+          printf '#!/bin/sh\nif [ "$1" = --version ]; then echo "%s"; else echo "$DISABLE_AUTOUPDATER,$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" > "%s"; cat "%s"; fi\n' "$ver" "$fx/seen-env" "$fx/good.out" > "$fx/envstub"
+          chmod +x "$fx/envstub"
+          env -u DISABLE_AUTOUPDATER -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC \
+            sh scripts/plugin-validate.sh "$fx/envstub" "$fx/clean" "$CLAUDE_PIN_VERSION" >/dev/null 2>&1 || true
+          [ "$(cat "$fx/seen-env" 2>/dev/null)" = '1,1' ] || {
+            echo "::error::the script did not export the no-update/no-telemetry variables to the validator"; exit 1
+          }
+          echo "  ok — validator is run with updater and telemetry disabled"
+
+          mkstub empty "$ver" ''
+          expect_fail "$fx/empty" "$fx/clean" 'empty stdout' 'validate produced no stdout'
+
+          mkstub wrongver '0.0.0 (Claude Code)' "$good"
+          expect_fail "$fx/wrongver" "$fx/clean" 'wrong --version' 'version mismatch' 'forgotten pin bump'
+
+          mkstub notjson "$ver" 'Error: something went wrong'
+          expect_fail "$fx/notjson" "$fx/clean" 'non-JSON stdout' 'validate stdout does not parse as JSON'
+
+          # Two concatenated objects: each parses, and `jq -e` on the stream would
+          # judge only the last. Only the slurped length test refuses it.
+          mkstub twovalues "$ver" "$good$good"
+          expect_fail "$fx/twovalues" "$fx/clean" 'two JSON values on stdout' 'is not exactly one JSON value'
+
+          # Valid JSON that is not an object: the parse alone would pass it, and
+          # only the type test refuses it.
+          mkstub notobject "$ver" '[1]'
+          expect_fail "$fx/notobject" "$fx/clean" 'JSON stdout that is not an object' 'is not a JSON object — refusing to read it'
+
+          # The failure reason must be printed even when only a directory finding
+          # carries it, and the raw JSON is the fallback when nothing is extractable.
+          # (Invented code on purpose: the REAL ICON_INVALID is a warning with
+          # success=true — see the garbage-icon fixture — so a stub using that name
+          # here would misdescribe it. This is the success=false path only.)
+          mkstub failfinding "$ver" "$(printf '%s' "$good" | jq -c '.success = false | .directory.findings += [{"code":"NEW_BLOCKER","severity":"error","message":"blocked"}]')"
+          expect_fail "$fx/failfinding" "$fx/clean" 'success=false carried by a directory finding' 'validator reported success=false' 'NEW_BLOCKER: blocked'
+          mkstub failbare "$ver" '{"success":false}'
+          expect_fail "$fx/failbare" "$fx/clean" 'success=false with nothing to quote' 'validator reported success=false' 'nothing extracted; JSON starts: {"success":false}'
+
+          # The manifest half must also refuse a MISSING or non-list field: `length`
+          # of null is 0, so without the type test these read clean.
+          mkstub nomanwarn "$ver" "$(printf '%s' "$good" | jq -c 'del(.manifest.warnings)')"
+          expect_fail "$fx/nomanwarn" "$fx/clean" 'manifest.warnings absent' 'manifest warnings is not an empty list'
+          mkstub nomanifest "$ver" "$(printf '%s' "$good" | jq -c 'del(.manifest)')"
+          expect_fail "$fx/nomanifest" "$fx/clean" 'manifest absent' 'manifest errors is not an empty list' 'nothing extracted; JSON starts:'
+
+          mkstub manerr "$ver" "$(printf '%s' "$good" | jq -c '.manifest.errors = [{"path":"x","message":"boom"}]')"
+          expect_fail "$fx/manerr" "$fx/clean" 'manifest errors despite success=true' 'manifest errors is not an empty list' 'boom'
+
+          mkstub contenterr "$ver" "$(printf '%s' "$good" | jq -c '.contents[0].errors = [{"path":"x","message":"content boom"}]')"
+          expect_fail "$fx/contenterr" "$fx/clean" 'content errors despite success=true' 'content errors is not an empty list' 'content boom'
+
+          mkstub strcerr "$ver" "$(printf '%s' "$good" | jq -c '.contents[0].errors = "fatal"')"
+          expect_fail "$fx/strcerr" "$fx/clean" 'content errors is a string' 'content errors is not an empty list' 'nothing extracted; JSON starts:'
+          # Wrong container types that jq would otherwise iterate happily (an
+          # object's values): each needs its own type test, and the string/absent
+          # cases above are refused by jq's iteration error rather than by them.
+          mkstub objcerr "$ver" "$(printf '%s' "$good" | jq -c '.contents[0].errors = {}')"
+          expect_fail "$fx/objcerr" "$fx/clean" 'content errors is an object' 'content errors is not an empty list' 'nothing extracted; JSON starts:'
+          mkstub objcontents "$ver" "$(printf '%s' "$good" | jq -c '.contents = {"a": .contents[0]}')"
+          expect_fail "$fx/objcontents" "$fx/clean" 'contents is an object' 'content errors is not an empty list' 'nothing extracted; JSON starts:'
+          mkstub nocerr "$ver" "$(printf '%s' "$good" | jq -c 'del(.contents[0].errors)')"
+          expect_fail "$fx/nocerr" "$fx/clean" 'content errors absent' 'content errors is not an empty list'
+
+          # Check 5's shape and placement guards. An object of warnings would be
+          # iterated as "one warning"; the right text on the wrong file is not
+          # the root CLAUDE.md warning.
+          mkstub objwarn "$ver" "$(printf '%s' "$good" | jq -c '.contents[0].warnings = {"a": .contents[0].warnings[0]}')"
+          expect_fail "$fx/objwarn" "$fx/clean" 'content warnings is an object' 'content warnings are not all lists'
+          mkstub wrongfile "$ver" "$(printf '%s' "$good" | jq -c '.contents[0].file = "/elsewhere/agents/x.md"')"
+          expect_fail "$fx/wrongfile" "$fx/clean" 'root warning on another file' 'is attached to another file' '/elsewhere/agents/x.md'
+
+          mkstub newfinding "$ver" "$(printf '%s' "$good" | jq -c '.directory.findings += [{"code":"SOMETHING_NEW","severity":"warning","message":"new"}]')"
+          expect_fail "$fx/newfinding" "$fx/clean" 'directory finding other than ICON_MISSING' 'directory findings other than ICON_MISSING' 'SOMETHING_NEW'
+
+          mkstub nofindings "$ver" "$(printf '%s' "$good" | jq -c 'del(.directory.findings)')"
+          expect_fail "$fx/nofindings" "$fx/clean" 'directory.findings absent' 'directory.findings is missing'
+
+          mkstub badfindings "$ver" "$(printf '%s' "$good" | jq -c '.directory.findings = ["x"]')"
+          expect_fail "$fx/badfindings" "$fx/clean" 'directory.findings holds non-objects' 'could not evaluate directory.findings'
+
+          # The scratch directory is removed on success AND on failure (EXIT
+          # trap). The signal traps are not fixtured: asserting them needs a
+          # killable child, which is more machinery than the guard is worth.
+          mkdir "$fx/tmpd"
+          # Stubs only: the real binary drops its own files into $TMPDIR.
+          for b in "$fx/good" "$fx/empty"; do
+            TMPDIR="$fx/tmpd" sh scripts/plugin-validate.sh "$b" "$fx/clean" "$CLAUDE_PIN_VERSION" >/dev/null 2>&1 || true
+            [ -z "$(ls -A "$fx/tmpd")" ] || { echo "::error::scratch directory left behind after running $b"; ls -A "$fx/tmpd"; exit 1; }
+          done
+          echo "  ok — scratch directory removed after a clean run and after a failure"
+
+          # Usage and environment mistakes exit 2, not 1 — assert the code as
+          # well as the message. Argument counts 0, 1, 2 and 4: the version is
+          # mandatory, so two arguments is a usage error too.
+          for args in '' 'a' 'a b' 'a b c d'; do
+            # shellcheck disable=SC2086 # deliberate word splitting: '' means no args
+            out=$(sh scripts/plugin-validate.sh $args 2>&1) && rc=0 || rc=$?
+            [ "$rc" = 2 ] || { echo "::error::arity guard: exit $rc, expected 2, with [$args]"; printf '%s\n' "$out"; exit 1; }
+            printf '%s\n' "$out" | grep -qF 'usage: plugin-validate.sh' || {
+              echo "::error::arity guard: no usage message with [$args]"; printf '%s\n' "$out"; exit 1
+            }
+          done
+          # An EMPTY argument (typically a pin the local sed failed to extract)
+          # is a usage error, not a "version mismatch".
+          out=$(sh scripts/plugin-validate.sh "$fx/good" "$fx/clean" '' 2>&1) && rc=0 || rc=$?
+          [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -qF 'usage: plugin-validate.sh' || {
+            echo "::error::empty version argument: expected usage and exit 2, got exit $rc"; printf '%s\n' "$out"; exit 1
+          }
+          echo "  ok — wrong argument count prints usage and exits 2"
+
+          # No jq on PATH: absolute /bin/sh so only the script's own lookup is
+          # starved. Three arguments, so the arity guard is passed first.
+          out=$(env PATH=/nonexistent /bin/sh scripts/plugin-validate.sh a b c 2>&1) && rc=0 || rc=$?
+          [ "$rc" = 2 ] || { echo "::error::no-jq guard: exit $rc, expected 2"; printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out" | grep -qF 'jq is required' || {
+            echo "::error::no-jq guard: expected message not found"; printf '%s\n' "$out"; exit 1
+          }
+          echo "  ok — missing jq reported, exit 2"
+      - name: The real checkout must validate cleanly under the pinned Claude Code
+        # Validates the checkout itself (including its .git directory, which the
+        # validator ignores — measured), so a PR that renames the plugin, adds a
+        # manifest field, or lands a second validator warning goes red here.
+        # No step-level `if:` for the same reason as version-guard: always runs.
+        run: sh scripts/plugin-validate.sh "$CLAUDE_BIN" . "$CLAUDE_PIN_VERSION"
 
   psscriptanalyzer:
     name: PSScriptAnalyzer
