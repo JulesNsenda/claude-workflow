@@ -1723,8 +1723,8 @@ jobs:
       #
       # `linux-x64` is the glibc build, matching `runs-on: ubuntu-latest`; a
       # change of runner image or architecture means a different package here.
-      CLAUDE_PIN_VERSION: '2.1.332'
-      CLAUDE_PIN_INTEGRITY: 'sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw=='
+      CLAUDE_PIN_VERSION: '2.1.340'
+      CLAUDE_PIN_INTEGRITY: 'sha512-dznOavsCQ7xtNztwWeE/f1Jj8Rd6hfdwAWd4n6nXNnrWSnYP8nI8jymNSQw+LSa1tjAtKlcD8QtU94TkAgWhAg=='
     steps:
       - uses: actions/checkout@v4
         with:
