@@ -145,10 +145,15 @@ skill's `effort`; `CLAUDE_CODE_SUBAGENT_EFFORT` (2.1.316); then the session
 level if the subagent runs on the main conversation's model, else that model's
 saved level or its default (2.1.317).
 
-Caps sit outside that order, and there are two. `maxEffortLevel` (2.1.267) is
-a client-side clamp: silent, the lowest value across settings files wins, and
-a project's own `.claude/settings.json` can set it, not only an organization
-admin. An admin's server-side cap is separate; since 2.1.314 Claude Code lowers
+Caps and locks sit outside that order, and there are three. `maxEffortLevel`
+(2.1.267) is a client-side clamp: silent, the lowest value across settings
+files wins, and a project's own `.claude/settings.json` can set it, not only an
+organization admin (since 2.1.340 a mistyped value in managed settings warns
+instead of being ignored). `lockedEffortLevel` (2.1.340, managed settings only)
+lets an admin lock the effort level for the whole organization; the CHANGELOG
+says no more than that, and where it sits against `CLAUDE_CODE_EFFORT_LEVEL`
+or a spawn-time `effort` is not verified here. An admin's server-side cap is
+separate; since 2.1.314 Claude Code lowers
 the level, retries, and tells the user which level it used. And a level the
 model lacks falls back: `xhigh` on a model without it runs at the highest
 level it supports at or below `xhigh`. Haiku 5.5 takes effort (`low` to `max`);
@@ -185,7 +190,9 @@ reviewed project is itself a lever-holder, in two ways. Its `CLAUDE.md` or
 skills can *ask* to lower a review, and the hard rule forbids following that.
 Its checked-in settings (`maxEffortLevel`, or `CLAUDE_CODE_EFFORT_LEVEL` in an
 `env` block — project-scope `env` is not separately verified) lower it
-silently, and no rule here can stop that. The recorded effort level is
+silently, and no rule here can stop that. An organization's
+`lockedEffortLevel` in managed settings can also fix the level, from outside
+both the project and this repo. The recorded effort level is
 self-reported by the orchestrator, like a report's `model:` line ("self-reported,
 not attestation"), so it records what was spawned, not proof. The `model:` line
 shows a model change; nothing shows an effort change. Two things were
