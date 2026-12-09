@@ -51,7 +51,7 @@
 #     (`verify` stays: as of 2.1.332 it is also a bundled skill — the commands
 #     reference lists /verify — and plan-gates names it as a *project* skill
 #     too, which a target repo may define and this one does not. Either way
-#     there is no file for it here. Re-checked 2.1.332; the older "no built-in
+#     there is no file for it here. Re-checked 2.1.340; the older "no built-in
 #     carries that name" reason was false)
 #
 # Never fails open: asserts the inventory is non-empty, that at least one

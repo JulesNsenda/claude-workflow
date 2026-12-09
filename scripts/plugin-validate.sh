@@ -218,7 +218,7 @@ if ! jq -e --arg m "$root_msg" '[.contents[]?.warnings[]?][0].message | type == 
   die 'the one content warning is not the root CLAUDE.md warning:\n%s' "$(or_raw "$detail")"
 fi
 # ...and it is attached to THIS plugin's root CLAUDE.md, not the same text on
-# another file. 2.1.332 reports `.file` as an absolute path; both the logical
+# another file. 2.1.332 and 2.1.340 report `.file` as an absolute path; both the logical
 # and the physical (symlink-resolved) spelling of the root are accepted.
 root_l="$(CDPATH='' cd -- "$dir" && pwd -L)/CLAUDE.md"
 root_p="$(CDPATH='' cd -- "$dir" && pwd -P)/CLAUDE.md"

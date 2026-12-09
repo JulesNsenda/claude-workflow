@@ -16,7 +16,7 @@ Copy what's useful.
 | [`CLAUDE.md`](./CLAUDE.md) | Always-on rules Claude Code loads every session: the model-tier table, the three gears, and the hard rules. Deliberately small — the procedure lives in the skill below. |
 | [`skills/`](./skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](./skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure; [`test`](./skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](./skills/example-skill/SKILL.md) is a documented template. |
 | [`agents/`](./agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md) (read-oriented tools, findings-only output), an [`implementer`](./agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](./agents/test-runner.md) specialist, and an [`Explore`](./agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, the environment route does not help: `CLAUDE_CODE_SUBAGENT_MODEL` alone — only a *default* since 2.1.251 — leaves the built-in Explore untouched, and adding `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (2.1.257) moves *every* subagent, the two `opus` critics and this override included. Don't set it; a critic report whose `model:` line isn't `opus` is the sign to check your environment for it. Prefer the override file.) |
-| [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202; both per the CHANGELOG, and the key is in the 2.1.332 binary). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
+| [`settings.json`](./settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202; both per the CHANGELOG, and the key is in the 2.1.340 binary). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](./.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
 | [`scripts/`](./scripts/) | The leak guard, [`run-stats.sh`](./scripts/run-stats.sh) (the run-stats aggregator), [`ref-check.sh`](./scripts/ref-check.sh), which asserts the docs and the `agents/`+`skills/` tree still name each other correctly, [`version-check.sh`](./scripts/version-check.sh), which asserts a release tag matches the plugin manifest, and [`plugin-validate.sh`](./scripts/plugin-validate.sh), which asserts the plugin tree validates under a pinned Claude Code, with only the expected warnings. **Not** symlinked by the installer — run these from the clone. |
 | [`install.sh`](./install.sh) / [`install.ps1`](./install.ps1) | Symlink the above into `~/.claude`. Idempotent; backs up anything it would overwrite. |
@@ -116,7 +116,8 @@ is deliberately loose so it drifts as little as possible.
 
 ## Assumptions, and the knobs behind them
 
-**Effort is the second axis of the tier table** (checked against 2.1.332).
+**Effort is the second axis of the tier table** (checked against 2.1.340;
+details read from the binary keep their own 2.1.332 stamp).
 Alongside the model tier, each agent pins an
 [`effort`](https://platform.claude.com/docs/en/build-with-claude/effort) level
 in its frontmatter: frontier agents (the two critics) and mid-tier agents run
@@ -134,7 +135,7 @@ default, which would make the implementer's effort depend on whatever a
 machine last saved for Sonnet. Pinning `high` keeps what they had when they
 inherited a `high` session, and makes it deterministic.
 
-**Precedence for a subagent**, highest first (sub-agents docs, 2.1.332; non-fork
+**Precedence for a subagent**, highest first (sub-agents docs, 2.1.340; non-fork
 subagents — forks, forked skills and teammates resolve differently):
 `CLAUDE_CODE_EFFORT_LEVEL` in the environment; the Agent tool's spawn-time
 `effort` parameter (since 2.1.292; the docs say it stays in effect when the
@@ -144,10 +145,15 @@ skill's `effort`; `CLAUDE_CODE_SUBAGENT_EFFORT` (2.1.316); then the session
 level if the subagent runs on the main conversation's model, else that model's
 saved level or its default (2.1.317).
 
-Caps sit outside that order, and there are two. `maxEffortLevel` (2.1.267) is
-a client-side clamp: silent, the lowest value across settings files wins, and
-a project's own `.claude/settings.json` can set it, not only an organization
-admin. An admin's server-side cap is separate; since 2.1.314 Claude Code lowers
+Caps and locks sit outside that order, and there are three. `maxEffortLevel`
+(2.1.267) is a client-side clamp: silent, the lowest value across settings
+files wins, and a project's own `.claude/settings.json` can set it, not only an
+organization admin (since 2.1.340 a mistyped value in managed settings warns
+instead of being ignored). `lockedEffortLevel` (2.1.340, managed settings only)
+lets an admin lock the effort level for the whole organization; the CHANGELOG
+says no more than that, and where it sits against `CLAUDE_CODE_EFFORT_LEVEL`
+or a spawn-time `effort` is not verified here. An admin's server-side cap is
+separate; since 2.1.314 Claude Code lowers
 the level, retries, and tells the user which level it used. And a level the
 model lacks falls back: `xhigh` on a model without it runs at the highest
 level it supports at or below `xhigh`. Haiku 5.5 takes effort (`low` to `max`);
@@ -171,7 +177,7 @@ security-sensitive or approach-uncertain plan `plan-gates` spawns the two
 predefined critics at `xhigh` (plan pass and Gate 2) and records the spawned-at
 level in the run-stats effort keys (see the key definition there). It has to be
 written into the skill: the Agent tool's own instructions (Agent tool
-description, 2.1.332) say to set `effort` only when the user or a file such as
+description, 2.1.340) say to set `effort` only when the user or a file such as
 a `CLAUDE.md` or a skill asks for it, so without that rule nothing would ever
 use the parameter. Adding an angle — an extra task-fit critic on a diff
 touching auth, payments or data — remains the other lever: it covers a blind
@@ -184,7 +190,9 @@ reviewed project is itself a lever-holder, in two ways. Its `CLAUDE.md` or
 skills can *ask* to lower a review, and the hard rule forbids following that.
 Its checked-in settings (`maxEffortLevel`, or `CLAUDE_CODE_EFFORT_LEVEL` in an
 `env` block — project-scope `env` is not separately verified) lower it
-silently, and no rule here can stop that. The recorded effort level is
+silently, and no rule here can stop that. An organization's
+`lockedEffortLevel` in managed settings can also fix the level, from outside
+both the project and this repo. The recorded effort level is
 self-reported by the orchestrator, like a report's `model:` line ("self-reported,
 not attestation"), so it records what was spawned, not proof. The `model:` line
 shows a model change; nothing shows an effort change. Two things were
@@ -238,14 +246,15 @@ you define; for the built-ins the levers are `disallowedTools` and the guard
 below.
 
 The **platform default is 3 — and still not something to rely on**. The docs
-and CHANGELOG agree (re-checked against 2.1.332): the v2.1.219 CHANGELOG moved
+and CHANGELOG agree (re-checked against 2.1.340): the v2.1.219 CHANGELOG moved
 the default from 1 to 3, and the sub-agents reference says a subagent can spawn
 its own, up to three layers below the main conversation. But the 2.1.332 build
 reads the default from a remotely served flag
-(`maxSubagentSpawnDepthFromGrowthBook`, falling back to 3), so it can move
+(`maxSubagentSpawnDepthFromGrowthBook`, falling back to 3; the flag is still
+in the 2.1.340 binary, the read order not re-checked), so it can move
 without a release you'd notice. The env var is the documented override (the
 build's own refusal message says to raise it), and in the 2.1.332 build it is
-read before the remote flag, so it wins. Set it explicitly if
+read before the remote flag, so it wins (2.1.332 — not re-derived for 2.1.340). Set it explicitly if
 you depend on the depth:
 
 ```jsonc
@@ -256,17 +265,18 @@ you depend on the depth:
 ```
 
 `"1"` turns nesting off — subagents cannot delegate further (sub-agents docs,
-2.1.332: the value is the number of layers below the main conversation). **Merge
+2.1.340: the value is the number of layers below the main conversation). **Merge
 this into your settings, don't paste over them** — the `permissions` block has
 to survive. And check `ls -l ~/.claude/settings.json` first: on a fresh install
 it is a *symlink into this repo*, so editing it in place would put your personal
 environment into a tracked, public file. Replace it with a real copy (`cp -L`)
 before adding anything machine-specific.
 
-### Harness assumptions — Claude Code ≥ 2.1.292, re-checked against 2.1.332
+### Harness assumptions — Claude Code ≥ 2.1.292, re-checked against 2.1.340
 
 Version-specific, so stamped — everything in this subsection rots on a
-platform schedule:
+platform schedule. Facts read from the binary keep the version they were
+read from; the 2.1.333–2.1.340 CHANGELOG touches none of them:
 
 - **`/code-review` runs as a *background subagent* from 2.1.218, and at
   `high` and above — Gate 2's level — from 2.1.232** ("`/code-review` at high,
@@ -285,7 +295,7 @@ platform schedule:
 - Concurrent subagents are capped (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`,
   default 20), and `--max-budget-usd` halts background subagents once the
   budget is hit — worth setting for unattended runs, but `--max-budget-usd` only
-  works with `--print` (2.1.332 `--help`). The cap and the background-halting
+  works with `--print` (2.1.340 `--help`). The cap and the background-halting
   behaviour came in with 2.1.217 (CHANGELOG). Two limits on the cap, read from
   the 2.1.332 binary: the build can raise the default from a remotely served
   value, so set the variable explicitly if you depend on the ceiling; and with
@@ -294,7 +304,7 @@ platform schedule:
   that depends on it.
 - **Gate 4 names a project `verify` skill, else `/run`.** The earlier claim
   here, that no built-in `/verify` exists, is false in 2.1.332: the commands
-  reference lists a bundled `/verify` skill, the binary registers it, and the
+  reference lists a bundled `/verify` skill (still so for 2.1.340), the binary registers it, and the
   CHANGELOG already said in 2.1.215 that Claude no longer runs it on its own. It
   is user-invoked, so `plan-gates` Gate 4 still names a *project* skill, which the
   harness looks for at `.claude/skills/verify/SKILL.md`, then `/run`; whether
@@ -308,7 +318,7 @@ platform schedule:
   gates are a fixed, reviewable sequence, and a workflow script would put the
   orchestration outside the plan file the approval stop was given.
 
-### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.332
+### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.340
 
 Four facts that decide how to read the tier table, then cost context and what
 was watched but not adopted (those two carry no version stamp). Where a fact
@@ -322,10 +332,17 @@ below was re-checked it says so inline, with its source:
   `model:` pins to `fable` if you'd rather have the ceiling (Fable 5.2 needs
   ≥ 2.1.321, and your organization has to have access to it — then confirm the
   critics' reports open with `model: fable`, and treat a critic that fails to
-  spawn as a failed gate). Watch two edges (model-config docs, 2.1.332): `opus` resolves by
-  **provider**, and on Microsoft Foundry it lands on Opus 4.6; and in a Claude
-  apps gateway session `fable` is Fable 5, not 5.2, unless
-  `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. Separately, the **`default` setting** varies by
+  spawn as a failed gate). Watch one edge (model-config docs, 2.1.340): in a
+  Claude apps gateway session `fable` is Fable 5, not 5.2, unless
+  `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. (A second edge recorded here against
+  2.1.332, `opus` landing on Opus 4.6 on Microsoft Foundry, is gone: the
+  2.1.340 docs table resolves `opus` to Opus 5.5 there. That does not make
+  Foundry a safe default: when the default model isn't available there, the
+  same page says "Claude Code switches to an older model or the request
+  fails", with no notice documented, unlike Bedrock and Google Cloud's Agent
+  Platform — so a critic can land on an older Opus with nothing but its
+  self-reported `model:` line to show it.
+  On Foundry, pin `ANTHROPIC_DEFAULT_OPUS_MODEL` to a version ID.) Separately, the **`default` setting** varies by
   **account type** — a different axis from the alias, and easy to conflate. A
   copy of that table used to live here (Sonnet 5 on Pro, Team Standard and
   Enterprise seats) and went stale with the 5.5 lineup, which is why it no
@@ -335,7 +352,7 @@ below was re-checked it says so inline, with its source:
 - **A report line naming a previous Opus is expected, not a routing bug.**
   The frontier models run cybersecurity and biology safety classifiers. A
   flagged request re-runs on an older model — per the model-config docs
-  (2.1.332), Fable models and Opus 5.5 send biology-flagged requests to Opus 5
+  (2.1.340), Fable models and Opus 5.5 send biology-flagged requests to Opus 5
   and cybersecurity-flagged ones to Opus 4.8; Sonnet 5.5 re-runs
   cybersecurity-flagged requests on Sonnet 5; Opus 5 sends cybersecurity flags to
   Opus 4.8 — while a biology-flagged request on Sonnet 5.5 or Opus 5 refuses
@@ -361,14 +378,16 @@ below was re-checked it says so inline, with its source:
   gateway reached through `ANTHROPIC_BASE_URL`, that inheritance is capped at
   Opus; on Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry,
   Claude Platform on AWS or a Claude apps gateway it stays on Fable when the
-  session runs Fable (sub-agents docs, 2.1.332). A model ID Claude Code doesn't
+  session runs Fable (sub-agents docs, 2.1.340). A model ID Claude Code doesn't
   recognize, behind a proxy, is inherited uncapped (fixed in 2.1.284). So the fast-tier override saves some on
   first-party and most on those providers. Related, for the fast tier:
   `haiku` is Haiku 4.5 on Bedrock, Vertex, Foundry, Claude Platform on AWS and
   Claude Models on Google Cloud (Anthropic managed), but Haiku 5.5 on the
-  Anthropic API (since 2.1.293) — which one answers depends on the provider.
+  Anthropic API (since 2.1.293; model-config docs, 2.1.340 — the 2.1.340
+  CHANGELOG's "Added Haiku 5.5 to `/model` on Bedrock, Vertex and Foundry" is
+  the picker, not the alias) — which one answers depends on the provider.
 - **Effort is saved per model, and new models start at their own default**
-  (CHANGELOG 2.1.251/2.1.280; model-config, 2.1.332). `/effort` saves your
+  (CHANGELOG 2.1.251/2.1.280; model-config, 2.1.340). `/effort` saves your
   default level per model, so a level set for Sonnet does not follow you to
   Opus; levels saved before 2.1.280 no longer apply to newly released models
   such as Opus 5.5, which start at their default (`medium` for the 5.5
@@ -448,10 +467,11 @@ rejected, which is not something to push to a shared remote by accident.
 ## Memory: the built-in mechanism
 
 Everything in this section is a harness fact, re-checked against Claude Code
-2.1.332 (memory docs; the binary agrees on the 200-line limit and the `true`
-default) — it rots on a platform schedule, like the assumptions above.
-Claude Code ships a built-in **auto memory** mechanism, on by default
-(`autoMemoryEnabled`, default `true`) — this workflow builds on it rather than
+2.1.340 (memory docs; the 2.1.332 binary agreed on the 200-line limit and the
+`true` default) — it rots on a platform schedule, like the assumptions above.
+Claude Code ships a built-in **auto memory** mechanism, on by default in local
+sessions (`autoMemoryEnabled`, default `true`; the 2.1.340 docs add that a
+session in a self-hosted environment starts with it off) — this workflow builds on it rather than
 inventing a parallel one. It writes to `~/.claude/projects/<project>/memory/`:
 a `MEMORY.md` index plus topic files. The `<project>` path is derived from the
 git repository, so all worktrees and subdirectories within the same repo
@@ -606,7 +626,7 @@ installer remains the full-fidelity path; the plugin is the low-commitment one.
 (once bare, once plugin-namespaced).
 
 The plugin is named `gated-workflow`, not `claude-workflow` like the repo. Claude
-Code 2.1.332's validator reserves the prefixes `claude-`, `anthropic-`,
+Code's validator (2.1.332, unchanged in 2.1.340) reserves the prefixes `claude-`, `anthropic-`,
 `anthropics-` and `cc-plugin-`; the exact names `claude`, `anthropic`,
 `anthropics`, `claude-code` and `claude-mods`; and "official" beside
 claude/anthropic. (Found by running `claude plugin validate`; the changelog
@@ -668,8 +688,8 @@ A related question: could `sandbox.network.strictAllowlist` — "deny
 non-allowlisted hosts for sandboxed commands without prompting," per the
 v2.1.219 CHANGELOG (its only description anywhere checked; it's absent from
 the settings reference's sandbox table, 30 keys checked, and from the
-sandboxing page — those two absences not re-checked against 2.1.332; the key
-is still in the binary) — enforce [`implementer`](./agents/implementer.md)'s "no
+sandboxing page — those two absences not re-checked against 2.1.340; the key
+is still in the 2.1.340 binary) — enforce [`implementer`](./agents/implementer.md)'s "no
 web/research tools" constraint instead of leaving half of it
 instruction-held? No, for two decisive reasons. It can't target one agent:
 subagents "run in the same process as the parent session and use the same
@@ -713,13 +733,13 @@ internal tool/agent names, machine-specific paths — in that file. It lives in
 
 **One setting can switch all of this off.** Claude Code now also reads
 `AGENTS.md` (since 2.1.277, CHANGELOG; the four modes re-checked against the
-2.1.332 binary), and a *Project instructions* option — in 2.1.332 a bundled
+2.1.340 binary), and a *Project instructions* option — in 2.1.340 a bundled
 plugin's configuration, not a `settings.json` key (read from the binary) —
 decides which instruction files load: `claude-md-or-agents-md` (the default —
 a project with no `CLAUDE.md` gets its `AGENTS.md` instead), `claude-md`,
 `claude-md-and-agents-md`, and `managed-only`. The first three leave this
 repo's global `CLAUDE.md` alone. **`managed-only` does not**: in the build's
-own words (2.1.332), "only auto-memory and your organization's files load at
+own words (2.1.340), "only auto-memory and your organization's files load at
 start" — so under it the tier
 table, the gears and the hard rules silently stop loading, while the skills
 and agents still install. If the rules seem to have gone quiet on a managed
