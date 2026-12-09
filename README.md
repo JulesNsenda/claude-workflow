@@ -254,7 +254,7 @@ reads the default from a remotely served flag
 in the 2.1.340 binary, the read order not re-checked), so it can move
 without a release you'd notice. The env var is the documented override (the
 build's own refusal message says to raise it), and in the 2.1.332 build it is
-read before the remote flag, so it wins. Set it explicitly if
+read before the remote flag, so it wins (2.1.332 — not re-derived for 2.1.340). Set it explicitly if
 you depend on the depth:
 
 ```jsonc
@@ -336,7 +336,13 @@ below was re-checked it says so inline, with its source:
   Claude apps gateway session `fable` is Fable 5, not 5.2, unless
   `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. (A second edge recorded here against
   2.1.332, `opus` landing on Opus 4.6 on Microsoft Foundry, is gone: the
-  2.1.340 docs table resolves `opus` to Opus 5.5 there.) Separately, the **`default` setting** varies by
+  2.1.340 docs table resolves `opus` to Opus 5.5 there. That does not make
+  Foundry a safe default: when the default model isn't available there, the
+  same page says "Claude Code switches to an older model or the request
+  fails", with no notice documented, unlike Bedrock and Google Cloud's Agent
+  Platform — so a critic can land on an older Opus with nothing but its
+  self-reported `model:` line to show it.
+  On Foundry, pin `ANTHROPIC_DEFAULT_OPUS_MODEL` to a version ID.) Separately, the **`default` setting** varies by
   **account type** — a different axis from the alias, and easy to conflate. A
   copy of that table used to live here (Sonnet 5 on Pro, Team Standard and
   Enterprise seats) and went stale with the 5.5 lineup, which is why it no

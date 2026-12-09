@@ -38,7 +38,10 @@ setting changes.
 ### Fixed
 
 - **`opus` on Microsoft Foundry is Opus 5.5, not Opus 4.6.** The README's
-  "watch this edge" note was stale against the current model-config docs.
+  "watch this edge" note was stale against the current model-config docs. It is
+  replaced by the risk that remains: when the default isn't available on
+  Foundry, the docs say Claude Code switches to an older model with no
+  documented notice, so pin `ANTHROPIC_DEFAULT_OPUS_MODEL` there.
 
 ## [2.0.0] - 2026-11-28
 
