@@ -17,6 +17,29 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-09
+
+Patch: re-checked against Claude Code 2.1.340. No agent, skill, rule or
+setting changes.
+
+### Changed
+
+- **CI's plugin validation is pinned to Claude Code 2.1.340** (was 2.1.332),
+  with the new tarball's integrity. Under 2.1.340 the committed tree still draws
+  exactly the root `CLAUDE.md` warning and `ICON_MISSING`, so
+  `plugin-validate.sh` needed no change.
+- **README version stamps re-checked claim by claim.** Claims sourced from the
+  docs, `--help`, the Agent tool description and the validator now say 2.1.340.
+  Behaviour read out of the 2.1.332 binary was not re-derived and keeps its
+  2.1.332 stamp.
+- **`lockedEffortLevel` recorded among the effort caps**, as far as the 2.1.340
+  CHANGELOG states it. Its precedence is marked unverified.
+
+### Fixed
+
+- **`opus` on Microsoft Foundry is Opus 5.5, not Opus 4.6.** The README's
+  "watch this edge" note was stale against the current model-config docs.
+
 ## [2.0.0] - 2026-11-28
 
 Major: the plugin namespace is renamed (`claude-workflow` → `gated-workflow`),
@@ -426,7 +449,8 @@ earlier release to upgrade from.
 
 Landed as pull requests [#1], [#2], [#3], and [#4].
 
-[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.4.0...v1.5.0
