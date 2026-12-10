@@ -81,6 +81,13 @@ Execution safety — hard rules, not preferences:
   - A line on stderr starting `bug-hunter:` means the copy was refused or
     failed, not the reproduction: report the affected findings as `not runnable
     here` with that line, never `tried, not reproduced`.
+  - A tool call the harness refuses — a permission denial or a hook block,
+    shown in the tool result, not text the command printed — is graded the
+    same way: `not runnable here`, quoting the denial redacted like any other
+    evidence. This holds for every call, real-repo reads included. Never
+    re-issue the refused action in another form (rephrased, split into smaller
+    calls, or by another tool): the refusal is the user's setting, not an
+    obstacle.
   - Tested against (the refusals print a message):
     - running from a subdirectory
     - a tracked file deleted without `git rm`
@@ -218,7 +225,8 @@ most severe first. For each finding:
 - **failure scenario** — the input or state, and the wrong output or crash it
   produces
 - **evidence** — one of: `reproduced` plus the command and trimmed output;
-  `not runnable here` plus why (the host lacks the platform or runtime) —
+  `not runnable here` plus why (the host lacks the platform or runtime, the
+  copy was refused, or the permission system denied the call) —
   confidence unchanged; `tried, not reproduced` plus what you tried — this
   lowers confidence
 - **fix** — the smallest change that closes it

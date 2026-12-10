@@ -93,7 +93,7 @@ the 2.1.333–2.1.340 CHANGELOG touches none of them:
   `settings.json` entry covers, so a `Bash(tar:*)`-style rule would not help. In
   this repo's own runs, under the session's permission mode, those calls were
   allowed in every Gate 2 pass. A stricter mode may deny them, most likely for a
-  reviewer spawned in the background. The agent file does not yet say how a
-  denied call is graded, so such a finding may come back `not runnable here` or
-  `tried, not reproduced` (neither observed). The repo deliberately does not
-  widen `settings.json` for it.
+  reviewer spawned in the background. The agent file grades a denied call
+  `not runnable here`, quoting the denial, and forbids retrying it in another
+  form (no denial observed yet). The repo deliberately does not widen
+  `settings.json` for it.
