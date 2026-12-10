@@ -125,6 +125,11 @@ critic passes missed, note it in the plan (diff-stage critiques) as a bare line
 starting `escape: ` (a leading `- ` list marker is tolerated) then `<category> — <one line>` (category from the
 `bug-hunter` agent's list, or `other`); the fixed line is what lets later runs
 grep an escape list from past plans. At close, `escaped` is the count of those notes.
+A line inside a fenced code block is an example of the format, not a note: it
+is neither counted nor harvested. A fence opens on a line of three or more
+backticks or tildes and closes on a bare line of the same character at least
+as long; a fence never closed is not a fence, so its lines still count — an
+unbalanced example can never hide the escapes after it.
 
 ## Late escapes
 

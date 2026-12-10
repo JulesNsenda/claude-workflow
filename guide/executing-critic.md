@@ -22,10 +22,19 @@ solved.
 
 **Removal threshold.** After 5 full runs counted from the 2.1.0 release (see
 [`CHANGELOG.md`](../CHANGELOG.md) for its date), if it averages fewer than 1
-`[bug-hunter only]` finding per run, or its rejection rate is above
-`/code-review`'s, demote it to optional. The tag is the one `plan-gates` Gate 2 defines. The tag count needs no new
-run-stats key; the rejection-rate test has no recorded per-reviewer data, so
-it is a manual count from the plans' diff-stage critiques.
+`[bug-hunter only]` finding per run, or its `[bug-hunter only, rejected]`
+findings outnumber its `[bug-hunter only]` ones, demote it to optional. Both
+tags are the ones `plan-gates` Gate 2 defines: one per distinct finding, and
+a bug-hunter-only finding of medium or higher can't be dropped, so the noise
+count is complete. Count them as fixed strings, per occurrence, over the
+plans' diff-stage critiques, e.g. `grep -oF '[bug-hunter only]' <plans> | wc -l`
+(a plain `grep` reads the brackets as a character class); no run-stats key is
+needed. The second test counts from 2.3.0, when the rejected tag was added.
+
+*Why an absolute bar.* It used to compare with `/code-review`'s rejection
+rate, which nothing records per reviewer. "More of its own findings rejected
+than actioned" measures the one thing the threshold needs: whether
+`bug-hunter` costs more triage than it pays back.
 
 **Runtime oracle, at 2.1.0.** Before release it was run against seeded historical
 escapes, defects that had slipped past every Gate 2 pass (one needing a runtime
@@ -39,7 +48,9 @@ injection bait, all against a disposable copy rather than the live tree.
 - *Pipelining plan-items across worktrees.* It breaks Gate 1.
 - *A wall-clock timing key.* There is no baseline, it would need a parser change
   and a fixture, and the concurrency costs no extra tokens.
-- *Replacing `/code-review`.* The removal threshold decides that from data.
+- *Replacing `/code-review`.* Not decided by the removal threshold, which
+  measures `bug-hunter`'s own yield and noise. Comparing the two needs
+  per-reviewer data nothing records yet.
 - *A per-agent PreToolUse Bash guard.* It would need project-specific allow
   patterns, and frontmatter `hooks:` are not reliably honoured under the plugin
   install path (unverified). It would also be this repo's first shipped hook; see
