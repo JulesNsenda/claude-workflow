@@ -22,11 +22,41 @@ if [[ ! -f "$list" ]]; then
   exit 0
 fi
 
-if files=$(git grep -lIiE -f "$list" 2>/dev/null); then
-  echo "leak-check: BLOCKED content found in:" >&2
-  echo "$files" >&2
-  echo "leak-check: (matches not shown on purpose — run 'git grep -iE -f <blocklist>' locally to see them)" >&2
-  exit 1
+# git grep exits 0 on a match, 1 on no match, and anything else (2 for a bad
+# regex, 128 outside a work tree) on an error. Only 1 is clean: an error used
+# to fall through to "clean", so a typo in the blocklist silently disarmed the
+# guard. Its stderr stays suppressed — a bad-regex message can echo a pattern.
+#
+# - `:(top)`: without it git grep searches only below the current directory,
+#   so a run from a subdirectory read as "clean".
+# - no `-I`: binary files (or files marked binary in .gitattributes) are
+#   scanned too; only file names are ever printed, so that leaks nothing.
+# - CRs are stripped from the blocklist first: a pattern ending in CR (a list
+#   saved on Windows, or a pasted secret) would otherwise match nothing.
+# - Blank lines are dropped (an empty pattern matches every file), and a
+#   blocklist with no pattern left is an error: matching nothing is not clean.
+pats=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
+trap 'rm -f "$pats"' EXIT
+tr -d '\r' < "$list" | grep -v '^[[:space:]]*$' > "$pats" || true
+if [[ ! -s "$pats" ]]; then
+  echo "leak-check: the blocklist at $list has no patterns — nothing was checked, not a clean result." >&2
+  exit 2
 fi
+rc=0
+files=$(git grep -liE -f "$pats" -- ':(top)' 2>/dev/null) || rc=$?
 
-echo "leak-check: clean"
+case $rc in
+  0)
+    echo "leak-check: BLOCKED content found in:" >&2
+    echo "$files" >&2
+    echo "leak-check: (matches not shown on purpose — run 'git grep -iE -f <blocklist>' locally to see them)" >&2
+    exit 1
+    ;;
+  1)
+    echo "leak-check: clean"
+    ;;
+  *)
+    echo "leak-check: git grep failed (exit $rc), so nothing was checked — not a clean result. Check the blocklist (empty? a bad regex?) and that this runs inside a git work tree (error text suppressed: it can echo a pattern)." >&2
+    exit 2
+    ;;
+esac

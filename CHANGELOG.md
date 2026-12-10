@@ -17,6 +17,29 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scripts/leak-check.sh` no longer reports a false "clean".** It used to
+  when `git grep` failed (a bad regex, or outside a work tree), when run from
+  a subdirectory (only that subtree was searched), for binary files or files
+  marked binary, for a blocklist saved with CRLF, and for an empty blocklist.
+  Each now fails or is scanned; errors exit 2, and patterns are still never
+  echoed. Ten fixtures run in CI, before the secret check.
+
+### Added
+
+- **CI runs the `bug-hunter` copy-recipe fixtures** (`scripts/tests/`), against
+  the block extracted from `agents/bug-hunter.md`: 19 cases (one is skipped
+  on a case-sensitive filesystem). Every older version of the block fails at
+  least two of them on Linux.
+
+### Changed
+
+- **`bug-hunter` grades a call the harness refuses `not runnable here`** (a
+  permission denial or hook block, not command output), quoting the denial
+  redacted, and never re-issues it in another form, split up or by another
+  tool.
+
 ## [2.2.0] - 2026-12-10
 
 Minor: the memory hard rule changes behaviour on every installed machine, and

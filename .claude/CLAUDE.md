@@ -19,13 +19,19 @@ belong there — it belongs in this file. Treat the same way: `settings.json`,
 ## Commands
 
 There is **no test framework and no build**. CI (`.github/workflows/ci.yml`) is
-nine jobs, each an inline script block (the Windows drift job is a two-leg
+ten jobs, mostly inline script blocks (the Windows drift job is a two-leg
 matrix, Windows PowerShell 5.1 and PowerShell 7, and its steps are PowerShell).
+The leak guard's and the `bug-hunter` recipe's fixtures live in `scripts/tests/`
+instead, where shellcheck can see them; new fixture suites should go there too.
 Everything below runs from the repo root.
 
 ```bash
-# Lint — exactly the seven files CI checks
-shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh
+# Lint — exactly the nine files CI checks
+shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh scripts/tests/leak-check.sh scripts/tests/bug-hunter-recipe.sh
+
+# Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= point one at a mutant)
+bash scripts/tests/leak-check.sh
+bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
 
 # Docs <-> agents/skills cross-references (CI invokes it as `sh`, not bash — POSIX is a real constraint)
 sh scripts/ref-check.sh
