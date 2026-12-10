@@ -72,7 +72,10 @@ gears exist.
 - A fix you already traced (`git blame` or `git log`) to a commit named in a
   closed full-gear plan: offer to record a late escape — *Late escapes* in the
   format file named in the Light clause; if the link doesn't resolve, skip.
-- When a task ends, write durable decisions and gotchas to memory.
+- The main session saves durable decisions and gotchas to memory when they
+  surface, unasked, not only at the end: the lesson, not the log (never what git
+  history holds). Update an existing entry rather than add a near-duplicate.
+  Subagents put lessons in their report instead.
 
 ## Model routing (automatic — the user never runs /model)
 

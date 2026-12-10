@@ -354,8 +354,9 @@ has become `unknown` stays `unknown`.
    anything you don't actually know rather than guessing. `unknown` drops the
    run from the ratios rather than counting as zero, so honesty costs nothing;
    a `pending` must not survive the close.
-13. **Capture what you learned.** Write durable decisions and gotchas to
-    memory. Keep an entry to three things — the decision,
+13. **Capture what you learned.** A final sweep: save to memory any durable
+    decision or gotcha not already saved during the run, updating an existing
+    entry rather than duplicating it. Keep an entry to three things — the decision,
     the why, and the trap it avoids. What has
     proved worth keeping: architectural decisions and the
     alternatives rejected, non-obvious constraints discovered in the

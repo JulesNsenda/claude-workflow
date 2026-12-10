@@ -72,7 +72,7 @@ matched to the risk.
   executing `bug-hunter` at the diff review and a final simplify gate. Nothing is
   done until it's green, covered, and observed working.
 - **Commit per plan-item**, then a plain-language change summary for the PR
-  and durable lessons to memory at the end.
+  and durable lessons to memory as they surface, with a final sweep.
 - **Three gears — skip / light / full** — so rigor scales with risk instead of
   being bypassed.
 
