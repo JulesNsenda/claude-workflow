@@ -17,8 +17,10 @@
 #      requirement — the sub-agents docs say "the filename doesn't have to
 #      match". Case-insensitivity exists because agents/explore.md
 #      deliberately declares `name: Explore` to shadow the built-in Explore.
-#   2. Forward — every name-shaped token referenced in CLAUDE.md and
-#      skills/**/SKILL.md must resolve to an inventory name.
+#   2. Forward — every name-shaped token referenced in CLAUDE.md,
+#      skills/**/SKILL.md and guide/*.md must resolve to an inventory name.
+#      guide/ adds its own exemptions (guide_exemptions below) and skips
+#      fragments ending in `-`; it never counts for check 3.
 #   3. Reverse — every inventory name must be referenced at least once, as a
 #      backticked token OUTSIDE its own defining file, across CLAUDE.md +
 #      skills/**/SKILL.md + README.md. This is the durable rename-catcher: it
@@ -216,11 +218,16 @@ extract_tokens() {
 # nested files (agents/sub/nested.md) the fallback and install.sh cannot see.
 : > "$tmp/agent_files.txt"
 : > "$tmp/skill_files.txt"
+: > "$tmp/guide_files.txt"
 
 if [ "$use_git" -eq 1 ]; then
   git ls-files -- ':(glob)agents/*.md' > "$tmp/agent_files.txt"
   git ls-files -- ':(glob)skills/*/SKILL.md' > "$tmp/skill_files.txt"
+  git ls-files -- ':(glob)guide/*.md' > "$tmp/guide_files.txt"
 else
+  for f in guide/*.md; do
+    [ -e "$f" ] && printf '%s\n' "$f" >> "$tmp/guide_files.txt"
+  done
   for f in agents/*.md; do
     [ -e "$f" ] && printf '%s\n' "$f" >> "$tmp/agent_files.txt"
   done
@@ -295,6 +302,21 @@ run
 my-skill
 EOF
 
+# guide/*.md only: hyphenated names in the long-form docs that are not agents
+# or skills — a plugin namespace, settings values, other projects. Measured
+# against the guide at the time: these were every non-inventory hit apart
+# from fragments ending in `-` (skipped by shape below).
+cat > "$tmp/guide_exemptions.txt" <<'EOF'
+gated-workflow
+claude-workflow
+claude-code
+claude-mods
+claude-md
+claude-md-or-agents-md
+claude-md-and-agents-md
+managed-only
+EOF
+
 # --- collect every backtick token from the forward+reverse corpus in one
 # pass: CLAUDE.md and skills/**/SKILL.md are both forward- and
 # reverse-eligible; README.md is reverse-only. ---
@@ -315,10 +337,24 @@ fi
 
 forward_total=$(awk -F'\t' '$2 != "README.md"' "$tmp/tokens_all.tsv" | wc -l | tr -d ' ')
 
+# guide/*.md (the long-form docs split out of the README) is forward-checked
+# with the same rules, so a rename fails while a guide still names the old
+# agent or skill. Kept out of tokens_all.tsv, so a guide mention never
+# satisfies the reverse check: the README must still name every item.
+: > "$tmp/tokens_guide.tsv"
+while IFS= read -r g; do
+  [ -n "$g" ] || continue
+  extract_tokens "$g" >> "$tmp/tokens_guide.tsv"
+done < "$tmp/guide_files.txt"
+
 # --- check 2: forward — every checked token must resolve to the inventory
 # or be an exemption. ---
 check2_fail=0
 awk -F'\t' '$3 == 1 && $2 != "README.md"' "$tmp/tokens_all.tsv" > "$tmp/forward_checked.tsv"
+# the main-corpus floor below is decided before guide rows join, so guide rows
+# can never stand in for a broken main-corpus classifier
+main_checked_n=$(wc -l < "$tmp/forward_checked.tsv" | tr -d ' ')
+awk -F'\t' '$3 == 1' "$tmp/tokens_guide.tsv" >> "$tmp/forward_checked.tsv"
 
 # shellcheck disable=SC2034 # checked: already filtered to checked==1 by the awk above
 while IFS="$(printf '\t')" read -r token src checked; do
@@ -332,6 +368,15 @@ while IFS="$(printf '\t')" read -r token src checked; do
   if grep -qxF -- "$token_lc" "$tmp/exemptions.txt"; then
     continue
   fi
+  case $src in
+    guide/*)
+      # a fragment such as `claude-` (a prefix in prose) names nothing
+      case $token in *-) continue ;; esac
+      if grep -qxF -- "$token_lc" "$tmp/guide_exemptions.txt"; then
+        continue
+      fi
+      ;;
+  esac
   if grep -qxF -- "$token_lc" "$tmp/inventory_names_lc.txt"; then
     continue
   fi
@@ -444,14 +489,14 @@ fi
 
 # The long-form docs the README links to. Same rules, checked per file.
 guide_files=0
-for g in guide/*.md; do
-  [ -f "$g" ] || continue
+while IFS= read -r g; do
+  [ -n "$g" ] || continue
   guide_files=$((guide_files + 1))
   : > "$tmp/one_guide_links.txt"
   extract_links "$g" "$tmp/one_guide_links.txt"
   check_links "$g" "guide/" "$tmp/one_guide_links.txt"
   cat "$tmp/one_guide_links.txt" >> "$tmp/guide_links.txt"
-done
+done < "$tmp/guide_files.txt"
 
 fail=0
 if [ "$check1_fail" -eq 1 ]; then fail=1; fi
@@ -469,12 +514,16 @@ if [ "$forward_total" -eq 0 ]; then
   echo "ref-check: zero backtick tokens extracted from CLAUDE.md/skills/**/SKILL.md; refusing to report a false clean pass — extraction is broken" >&2
   fail=1
 fi
-if [ ! -s "$tmp/forward_checked.tsv" ]; then
+if [ "$main_checked_n" -eq 0 ]; then
   echo "ref-check: zero Rule-A/B-selected tokens in the forward corpus; refusing to report a false clean pass — the classifier is broken" >&2
   fail=1
 fi
 if [ ! -s "$tmp/readme_links.txt" ]; then
   echo "ref-check: zero relative link targets found in README.md; refusing to report a false clean pass — link extraction is broken" >&2
+  fail=1
+fi
+if [ -s "$tmp/guide_files.txt" ] && [ ! -s "$tmp/tokens_guide.tsv" ]; then
+  echo "ref-check: guide files exist but zero backtick tokens were extracted from guide/*.md; refusing to report a false clean pass — extraction is broken" >&2
   fail=1
 fi
 if [ "$guide_files" -gt 0 ] && [ ! -s "$tmp/guide_links.txt" ]; then

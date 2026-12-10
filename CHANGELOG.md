@@ -19,6 +19,13 @@ and a clone reads the tag.
 
 ### Added
 
+- **`ref-check.sh` checks agent and skill names in `guide/*.md`.** The same
+  forward rule as `CLAUDE.md` and the skills applies (hyphenated tokens, and
+  tokens followed by a role word), so renaming an agent or skill fails CI
+  while the guide still names the old one. Fragments ending in `-` are skipped
+  and a short guide-only exemption list covers settings values and plugin
+  names. A guide mention never satisfies the reverse check, guide files are
+  listed through git, and an empty guide extraction fails loudly.
 - **`test-runner` has a run-only mode.** Gate 4's overlap relied on the brief
   alone to keep the test pass from writing; the agent file now defines the
   mode: run and report, change no file outside the suite's own ignored output.
