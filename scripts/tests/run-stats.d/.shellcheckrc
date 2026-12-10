@@ -1,0 +1,16 @@
+# Read by shellcheck for every step file here. Why these disables exist, and the
+# rule for a step added later: the SHELLCHECK paragraph of scripts/tests/steps.sh.
+
+# The files have no shebang (the runner starts each one as `bash -e <file>`).
+shell=bash
+
+# The fixture text holds markdown code fences (three backticks) and sed/grep
+# patterns ending in `$`, which must reach printf, sed and the parser as
+# literal text, so they are single-quoted on purpose.
+disable=SC2016
+
+# refute_bytes passes its argument to printf AS the format, on purpose: the
+# callers hand it octal escapes ('\033', '\342\200\256') that printf must turn
+# into the raw bytes to search for. Quoting it as `printf '%s'` would search for
+# the backslash text and pass for any output.
+disable=SC2059

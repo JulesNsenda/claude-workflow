@@ -41,6 +41,7 @@ bash scripts/tests/leak-check.sh
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
 bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
 bash scripts/tests/version-check.sh         # the version-check fixtures, one file per CI step it replaced (scripts/tests/version-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
+bash scripts/tests/run-stats.sh             # the run-stats fixtures, one file per CI step it replaced (scripts/tests/run-stats.d/NN-<name>.sh); append a step name to run just that one, or --list to name them; under Git Bash step 03 fails at fixture 40 (NTFS ignores chmod 000), run it in WSL/Linux as non-root
 bash scripts/tests/steps-selftest.sh        # the steps.sh runner itself (its own CI job, step-runner); STEPS_RUNNER= points it at a mutant
 # A fixture block that is still inline in ci.yml is reproduced by saving its `run:` block (see below).
 
@@ -69,9 +70,8 @@ else t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-va
 # Non-authoritative variant (trusts whatever claude you have; a green here proves nothing about the pin):
 # the same recipe with "$(claude --version | cut -d' ' -f1)" in place of "$pin"
 
-# Plan-file stats parser, against the tracked fixture CI uses
-mkdir -p /tmp/plans-fixture && cp scripts/run-stats.example.md /tmp/plans-fixture/
-bash scripts/run-stats.sh /tmp/plans-fixture
+# Plan-file stats parser against the tracked example CI uses as its fixture (the keys must match the parser)
+bash scripts/tests/run-stats.sh canonical-format
 
 # Settings drift: which repo settings.json entries a hand-merged ~/.claude/settings.json lacks.
 # Exit 0 clean, 1 drift, 2 not checked. The installers run it themselves; run it after a git pull.
