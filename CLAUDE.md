@@ -3,8 +3,8 @@
 Always-on rules only — deliberately small, because long memory files reduce
 adherence. The full plan → gate → commit procedure lives in the **`plan-gates`
 skill** (loaded on demand); the reviewers and specialists are **subagents** in
-`~/.claude/agents/` (`security-critic`, `architecture-critic`, `implementer`,
-`test-runner`, and a fast-pinned `Explore` override).
+`~/.claude/agents/` (`security-critic`, `architecture-critic`, `bug-hunter`,
+`implementer`, `test-runner`, and a fast-pinned `Explore` override).
 
 ## Model tiers (canonical table)
 
