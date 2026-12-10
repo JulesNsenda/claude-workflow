@@ -165,8 +165,13 @@ inventory, zero tokens, zero classified tokens, zero README links, zero guide li
 reporting a false clean pass.
 
 `guide/*.md` (the long-form docs split out of the README) counts for check 4
-only. Backticked names there are neither forward- nor reverse-checked, so the
-README must still backtick every agent and skill itself.
+and for the forward check, with the same rules plus two guide-only allowances:
+a token ending in `-` is skipped, and `ref-check.sh` keeps a short guide
+exemption list (plugin names, settings values). A new hyphenated non-agent
+name in a guide goes on that list, with a fixture if it is a new shape. Guide
+mentions never count for the reverse check, so the README must still backtick
+every agent and skill itself. Write a model name as "the `opus`-pinned
+critics", not "the `opus` critics", or the role-word rule reads it as an agent.
 
 `scripts/plugin-validate.sh` (the plugin-validate job) is a separate check with
 its own invariants, which file moves and new files break just as easily as
