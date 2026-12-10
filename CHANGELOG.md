@@ -17,6 +17,12 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-10
+
+Minor: new fixture-suite scripts under `scripts/tests/` and a new CI job. They
+run in CI and from the clone; nothing new is installed, and nothing is removed
+or renamed.
+
 ### Added
 
 - **The CI fixtures run from `scripts/tests/`, one file per step.** The
@@ -617,7 +623,8 @@ earlier release to upgrade from.
 
 Landed as pull requests [#1], [#2], [#3], and [#4].
 
-[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/JulesNsenda/claude-workflow/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.1.0...v2.2.0
