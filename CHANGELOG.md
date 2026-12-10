@@ -19,6 +19,13 @@ and a clone reads the tag.
 
 ### Changed
 
+- **Memory is saved when a lesson surfaces, not only "when a task ends".** The
+  hard rule in `CLAUDE.md` now tells the main session to save durable decisions
+  and gotchas unasked as they come up, to update an existing entry rather than
+  add a near-duplicate, and never to save what git history holds. Subagents put
+  lessons in their report instead. `plan-gates`' *Capture what you learned*
+  becomes a final sweep. A long session never clearly "ends", and context
+  compaction could drop what was never written.
 - **The README is now a one-screen overview.** The long-form sections moved,
   word for word, into [`guide/`](./guide/): workflow diagram, models and
   effort, harness assumptions, `bug-hunter` design notes, run stats, memory,
