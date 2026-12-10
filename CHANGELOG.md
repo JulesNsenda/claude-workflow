@@ -17,6 +17,29 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+### Added
+
+- **The CI fixtures run from `scripts/tests/`, one file per step.** The
+  ref-check, version-check and run-stats fixture steps moved out of
+  `.github/workflows/ci.yml` into `scripts/tests/<suite>.d/`, byte-identical
+  after a one-line guard, so shellcheck now lints them and one command runs a
+  suite locally: `bash scripts/tests/<suite>.sh [<name>... | --list]`. A shared
+  runner, `scripts/tests/steps.sh`, runs each step as CI does (`bash -e`, a
+  shared `RUNNER_TEMP`, the repo root as cwd) with the caller's git
+  configuration and shell start-up variables kept out; its own self-test runs
+  as a new `step-runner` CI job. CI-only: nothing new is installed.
+
+### Changed
+
+- **CI lints every shell file in `scripts/` and `scripts/tests/`** with
+  `shellcheck -x`, and the UTF-8 check covers every tracked shell script.
+- **CI checkouts that run fixture suites use `persist-credentials: false`.**
+
+### Fixed
+
+- **Fixture 40 of the run-stats suite skips where `chmod 000` is ignored**
+  (NTFS under Git Bash) instead of failing every local Windows run.
+
 ## [2.3.0] - 2026-12-10
 
 Minor: `test-runner` gains a run-only mode and the `bug-hunter` tagging rule

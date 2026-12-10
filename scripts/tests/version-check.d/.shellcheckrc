@@ -1,0 +1,5 @@
+# Read by shellcheck for every step file here. The rule for a step added later:
+# the SHELLCHECK paragraph of scripts/tests/steps.sh. This suite disables nothing.
+
+# The files have no shebang (the runner starts each one as `bash -e <file>`).
+shell=bash

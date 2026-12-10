@@ -12,13 +12,16 @@ PowerShell 5.1 and PowerShell 7, plus the installers run against a scratch home
 to check the drift report, the symlink cases and that a dry run writes nothing),
 a **smoke test** that parses
 [`scripts/run-stats.example.md`](../scripts/run-stats.example.md) with
-`run-stats.sh` — so the format doc and the parser can't drift apart silently —
+`run-stats.sh` — so the format doc and the parser can't drift apart silently,
+with every parser path fixtured in
+[`scripts/tests/run-stats.d/`](../scripts/tests/run-stats.d/) and run by
+`bash scripts/tests/run-stats.sh` —
 a **reference check** ([`ref-check.sh`](../scripts/ref-check.sh)) that fails the
 build when the docs and the agent/skill tree stop agreeing — a renamed or
 deleted agent leaves either a dangling mention or a definition nothing points
 at, and neither used to fail anything — and a **leak guard**: the build fails if
 any blocklisted private string lands in the tree, or if any tracked Markdown
-file is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
+file or shell script is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
 `LEAK_BLOCKLIST` GitHub Actions secret — one regex per line) precisely so the
 repo never has to name the things it must not contain.
 
@@ -28,6 +31,20 @@ broken fixture per check, and asserts the *message* each one produces rather
 than just a non-zero exit — asserting the exit code alone was measured to let
 three of the four checks be deleted with the job still passing. The same
 measurement killed an earlier CRLF fixture that turned out to be tautological.
+
+Those fixtures live in [`scripts/tests/ref-check.d/`](../scripts/tests/ref-check.d/),
+one file per CI step it replaced, where shellcheck sees them. `bash scripts/tests/ref-check.sh`
+runs them all, `bash scripts/tests/ref-check.sh <name>` runs one and `--list` names
+them (the suite wrapper is [`ref-check.sh`](../scripts/tests/ref-check.sh) in
+`scripts/tests/`). The header of [`steps.sh`](../scripts/tests/steps.sh), the runner,
+owns how a step runs and the trust boundary; the `env -i` command for a run as
+clean as CI's is in `.claude/CLAUDE.md` in the clone, under "What a local suite
+run trusts". The runner has a CI job of its own, the step runner job, which runs
+`bash scripts/tests/steps-selftest.sh`: a toy suite per failure mode, each
+asserting its own message, and `STEPS_RUNNER=<file>` points it at a mutant.
+
+Which checkers have moved, and which fixture blocks are still inline in `ci.yml`,
+is in `.claude/CLAUDE.md` in the clone, under "Commands".
 
 A **plugin-validate** job runs [`plugin-validate.sh`](../scripts/plugin-validate.sh)
 against the checkout under an exact Claude Code version, because the validator's
@@ -78,7 +95,10 @@ aren't about the script at all. One covers a wiring mistake in the CI file:
 passing the former would fail every release forever without a bare-tag fixture
 ever noticing. Another runs the script against the *real* manifest on every
 push — otherwise the default-manifest path, which is the only path a release
-uses, would first be exercised at tag time.
+uses, would first be exercised at tag time. The fixtures live in
+[`scripts/tests/version-check.d/`](../scripts/tests/version-check.d/) and run by
+`bash scripts/tests/version-check.sh`; the real-manifest and real-tag checks
+stay inline in the CI file.
 
 One guard has no fixture and can't have one: the multi-line-value refusal is
 unreachable while the key-count floor above it stands, and is verified by

@@ -3,6 +3,9 @@
 * text=auto
 *.sh   text eol=lf
 *.ps1  text eol=crlf
+# shellcheck rejects a CRLF .shellcheckrc (SC1017 on every line), so the rc files
+# beside the moved CI steps (scripts/tests/*.d/) must stay LF like the scripts they lint.
+.shellcheckrc text eol=lf
 # Settings-drift fixtures are byte-exact input: `* text=auto` would rewrite line
 # endings and could turn the CRLF/empty/whitespace cases into different tests.
 # -text pins every fixture file as-is, so the committed blob of crlf-live/live.json

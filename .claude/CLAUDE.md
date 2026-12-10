@@ -19,19 +19,31 @@ belong there — it belongs in this file. Treat the same way: `settings.json`,
 ## Commands
 
 There is **no test framework and no build**. CI (`.github/workflows/ci.yml`) is
-ten jobs, mostly inline script blocks (the Windows drift job is a two-leg
+eleven jobs, mostly inline script blocks (the Windows drift job is a two-leg
 matrix, Windows PowerShell 5.1 and PowerShell 7, and its steps are PowerShell).
-The leak guard's and the `bug-hunter` recipe's fixtures live in `scripts/tests/`
-instead, where shellcheck can see them; new fixture suites should go there too.
+The leak guard's and the `bug-hunter` recipe's fixtures are their own
+`scripts/tests/*.sh` suites, where shellcheck can see them. Of the fixture blocks
+that were in `ci.yml`, a checker whose fixtures live in `scripts/tests/<suite>.d/`
+has moved (`ls -d scripts/tests/*.d` lists them) and the rest are still inline.
+New fixture suites should go in `scripts/tests/` too.
 Everything below runs from the repo root.
 
 ```bash
-# Lint — exactly the nine files CI checks
-shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh scripts/tests/leak-check.sh scripts/tests/bug-hunter-recipe.sh
+# Lint — what CI checks. A glob, so a new script, suite or step file needs no list edit.
+# -x follows `# shellcheck source=` directives (none today); each scripts/tests/<suite>.d/.shellcheckrc
+# holds the disables its moved steps need, each with its reason. The rule for them (and the review
+# convention, not a CI check, that a step added later lints clean without them) is in the header of
+# scripts/tests/steps.sh
+shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
 
 # Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= point one at a mutant)
 bash scripts/tests/leak-check.sh
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
+bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
+bash scripts/tests/version-check.sh         # the version-check fixtures, one file per CI step it replaced (scripts/tests/version-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
+bash scripts/tests/run-stats.sh             # the run-stats fixtures, one file per CI step it replaced (scripts/tests/run-stats.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
+bash scripts/tests/steps-selftest.sh        # the steps.sh runner itself (its own CI job, step-runner); STEPS_RUNNER= points it at a mutant
+# A fixture block that is still inline in ci.yml is reproduced by saving its `run:` block (see below).
 
 # Docs <-> agents/skills cross-references (CI invokes it as `sh`, not bash — POSIX is a real constraint)
 sh scripts/ref-check.sh
@@ -58,9 +70,8 @@ else t=$(mktemp -d) && git archive HEAD | tar -x -C "$t" && sh scripts/plugin-va
 # Non-authoritative variant (trusts whatever claude you have; a green here proves nothing about the pin):
 # the same recipe with "$(claude --version | cut -d' ' -f1)" in place of "$pin"
 
-# Plan-file stats parser, against the tracked fixture CI uses
-mkdir -p /tmp/plans-fixture && cp scripts/run-stats.example.md /tmp/plans-fixture/
-bash scripts/run-stats.sh /tmp/plans-fixture
+# Plan-file stats parser against the tracked example CI uses as its fixture (the keys must match the parser)
+bash scripts/tests/run-stats.sh canonical-format
 
 # Settings drift: which repo settings.json entries a hand-merged ~/.claude/settings.json lacks.
 # Exit 0 clean, 1 drift, 2 not checked. The installers run it themselves; run it after a git pull.
@@ -89,13 +100,34 @@ bash scripts/leak-check.sh
 $r = foreach ($f in './install.ps1', './scripts/settings-drift.ps1') { Invoke-ScriptAnalyzer -Path $f -Severity Error, Warning }; $r   # what CI's PSScriptAnalyzer job runs (both files)
 ```
 
-**Running "a single test."** The self-tests are fixture blocks inside
-`ci.yml`, not files — to reproduce one, copy that step's `build_good` /
-`expect_fail` block into a shell and run it. Fixture trees are not git repos,
-so `ref-check.sh` needs `REF_CHECK_ALLOW_UNTRACKED=1`:
+**Running "a single test."** A moved suite runs one step with
+`bash scripts/tests/<suite>.sh <name>` (`--list` names them); how a step runs is in
+the header of `scripts/tests/steps.sh`. Only the steps still inline are fixture
+blocks inside `ci.yml`. To reproduce one, save its `run:` block, dedented, to a
+file and run it from the repo root as CI did, with a `RUNNER_TEMP` of its own (without it
+every `$RUNNER_TEMP/...` path, and its `rm -rf`, lands on `/...`, and a block pasted
+into your shell has no errexit and an `exit 1` closes the shell):
+`RUNNER_TEMP=$(mktemp -d) bash -e <file>`, after exporting the variables from the job's
+`env:` block if it has one. To run `ref-check.sh`
+by hand on a tree you built yourself (those trees are not git repos) it needs
+`REF_CHECK_ALLOW_UNTRACKED=1`:
 
 ```bash
 REF_CHECK_ALLOW_UNTRACKED=1 sh scripts/ref-check.sh /tmp/ref-fixture
+```
+
+**A suite is shell your tree will run.** A PR can change `scripts/tests/*.sh`,
+the step files in `scripts/tests/*.d/` and `steps.sh`, so read an untrusted
+PR's suites before running them locally: every CI job that runs a `scripts/tests/`
+suite checks out with `persist-credentials: false`, while a local run has your
+whole environment.
+
+**What a local suite run trusts.** The shell that starts it; the full boundary is in
+the header of `scripts/tests/steps.sh`. For a run as clean as CI's, start it from a
+clean shell:
+
+```bash
+env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C.UTF-8}" bash scripts/tests/ref-check.sh
 ```
 
 **Windows:** `install.sh` refuses to run under Git Bash / MSYS / Cygwin on
@@ -118,7 +150,14 @@ Four layers, each with a single source of truth. Most mistakes here are
 - **`agents/*.md`** — the subagents, each with a `tools:` allowlist, a `model:`
   pin, and its own findings schema. No agent is granted a spawn tool; that
   omission is the nesting control.
-- **`scripts/`** — the CI checks plus `run-stats.sh`. `settings-drift.sh` and
+- **`scripts/`** — the CI checks plus `run-stats.sh`. `scripts/tests/` holds the
+  fixture suites. A moved suite is a thin wrapper `scripts/tests/<suite>.sh` plus a
+  directory `<suite>.d/` with one file per CI step it replaced (`NN-<name>.sh`: a
+  `RUNNER_TEMP` guard on line 1, then the `run:` block). The wrapper executes
+  `scripts/tests/steps.sh <suite>.d`; what a step is, how it runs and which steps
+  may move are the contract in the header of `steps.sh`, which owns it.
+  `steps-selftest.sh` has the fixtures for the runner.
+  `settings-drift.sh` and
   `settings-drift.ps1` are one contract in two languages (no JSON tool is common
   to a stock Mac, Linux and Windows box); `scripts/settings-drift-fixtures/README.md` is
   the Contract and the directory holds its fixtures, and CI runs both scripts over them. **Not symlinked by the
@@ -193,7 +232,13 @@ just a non-zero exit. Asserting exit status alone was measured here to let three
 of four checks be deleted with the build still green. So a new check ships with
 one deliberately broken fixture per failure mode, each asserting its own message
 — and the fixture is verified by mutation (delete the guard; the real script must
-fail where the mutant reports clean).
+fail where the mutant reports clean). The fixtures for a new checker script go in
+`scripts/tests/`, each case asserting its own message, never inline in `ci.yml`;
+`steps.sh` is optional for them (a PowerShell fixture cannot use it: it is a bash
+runner). Extending the fixtures of a step that is still inline stays inline until
+that step moves. Each moved suite's wrapper header dates its byte-identity proof.
+A new case for a moved checker goes in as a new step file `NN-<name>.sh`, with the
+guard line 1 that `steps.sh` requires.
 
 ## Line endings
 
@@ -202,7 +247,8 @@ to CRLF. Markdown follows `text=auto`, so it checks out **CRLF on Windows and LF
 on CI**. Consequence worth internalising: a locally clean `ref-check.sh` run is
 **not** proof of a clean CI run — gawk under Git Bash strips a trailing CR from
 `$0` on its own, mawk on Linux does not. A CR only bites between a backtick span
-and the role word that follows it, which is exactly where the CI fixture puts it.
+and the role word that follows it, which is exactly where
+`scripts/tests/ref-check.d/03-stray-cr-cannot-disarm-classifier.sh` puts it.
 
 ## Releases
 

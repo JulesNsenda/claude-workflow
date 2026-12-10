@@ -43,7 +43,7 @@ instead: [guide/install.md](./guide/install.md).
 | [`agents/`](./agents/) | Subagents: the adversarial reviewers [`security-critic`](./agents/security-critic.md) and [`architecture-critic`](./agents/architecture-critic.md), [`bug-hunter`](./agents/bug-hunter.md) (reproduces defects by running code in a disposable copy), [`implementer`](./agents/implementer.md), [`test-runner`](./agents/test-runner.md), and an [`Explore`](./agents/explore.md) override pinned to the fast tier. |
 | [`settings.json`](./settings.json) | Permission hygiene: secret paths blocked from the Read tool, the common force-push forms denied, every push asks first. |
 | [`.claude-plugin/`](./.claude-plugin/plugin.json) | Plugin manifest, for loading the skills and agents as a namespaced plugin: skills and agents only (no `CLAUDE.md` or `settings.json`), and not combined with the symlink install. |
-| [`scripts/`](./scripts/) | The CI checks and [`run-stats.sh`](./scripts/run-stats.sh). Not installed; run them from the clone. |
+| [`scripts/`](./scripts/) | The CI checks and [`run-stats.sh`](./scripts/run-stats.sh); their fixture suites are in [`scripts/tests/`](./scripts/tests/). Not installed; run them from the clone. |
 | [`install.sh`](./install.sh) / [`install.ps1`](./install.ps1) | Symlink the above into `~/.claude`. Idempotent; backs up anything it would overwrite. |
 | [`guide/`](./guide/) | The long-form docs listed below. |
 | [`CHANGELOG.md`](./CHANGELOG.md) | What changed per release. |
