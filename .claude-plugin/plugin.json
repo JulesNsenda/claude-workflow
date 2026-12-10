@@ -1,7 +1,7 @@
 {
   "name": "gated-workflow",
   "description": "Plan → gate → commit workflow with adversarial review: plan-gates + test skills, security/architecture critic subagents plus a bug-hunter that reproduces defects by running code, an implementer that builds strictly from the approved plan, a dedicated test-runner, and a fast-pinned Explore agent.",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "author": {
     "name": "Jules Nsenda",
     "url": "https://github.com/JulesNsenda"
