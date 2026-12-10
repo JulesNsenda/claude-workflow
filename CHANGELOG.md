@@ -17,6 +17,32 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+### Added
+
+- **`test-runner` has a run-only mode.** Gate 4's overlap relied on the brief
+  alone to keep the test pass from writing; the agent file now defines the
+  mode: run and report, change no file outside the suite's own ignored output.
+
+### Changed
+
+- **The `bug-hunter` removal threshold is countable.** A finding of medium or
+  higher that only it raised can no longer be dropped without a reason, and is
+  tagged once at its final disposition: `[bug-hunter only]` or
+  `[bug-hunter only, rejected]`. The second test is now "rejected outnumber
+  actioned", counted from 2.3.0, instead of a `/code-review` rejection rate
+  nothing recorded.
+- **Fenced examples are not escapes.** `scripts/run-stats.example.md` defines
+  it once: an `escape:` line inside a fenced code block is neither counted nor
+  harvested, and an unclosed fence is not a fence.
+
+### Fixed
+
+- **The escape-list listing uses `ls-files -z`**, so a file name git would
+  quote is no longer missed.
+- **The run-stats ledger is updated right after each Gate 2 triage**, before
+  any other tool call, so a session that ends mid-run leaves real running
+  totals rather than `unknown`.
+
 ## [2.2.1] - 2026-12-10
 
 Patch: fixes to the leak guard and to how `bug-hunter` grades a refused call.
