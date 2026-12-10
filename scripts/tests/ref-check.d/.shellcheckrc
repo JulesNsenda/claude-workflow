@@ -1,0 +1,17 @@
+# Read by shellcheck for every step file here. Why these disables exist, and the
+# rule for a step added later: the SHELLCHECK paragraph of scripts/tests/steps.sh.
+
+# The files have no shebang (the runner starts each one as `bash -e <file>`).
+shell=bash
+
+# The message literals contain backticks (`demo-critic`) that must reach the
+# checker as text, so they are single-quoted on purpose.
+disable=SC2016
+
+# `A && B || { error; exit 1; }`: the error branch is meant to run when EITHER
+# the checker or the grep after it fails.
+disable=SC2015
+
+# An `echo` message that names the two characters backslash-r (the CR-strip
+# cases); it must print them, not expand them.
+disable=SC2028

@@ -87,8 +87,10 @@
 # Tested against gawk only, same caveat as run-stats.sh — and here it is not
 # theoretical. awk implementations disagree about CR: gawk under Git Bash strips
 # a trailing CR from $0 itself, mawk on Linux does not. That difference is why
-# the CI fixture for the \r strip puts its CR *between* a backtick span and the
-# role word rather than at end of line, where it would be invisible to gawk.
+# the fixture for the \r strip,
+# scripts/tests/ref-check.d/03-stray-cr-cannot-disarm-classifier.sh, puts its CR
+# *between* a backtick span and the role word rather than at end of line, where
+# it would be invisible to gawk.
 # The extractor also uses a dynamically-built regex and print > "/dev/stderr".
 # Treat portability to mawk/busybox awk as unverified rather than assumed.
 #
