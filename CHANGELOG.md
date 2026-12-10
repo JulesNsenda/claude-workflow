@@ -17,6 +17,11 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-10
+
+Patch: fixes to the leak guard and to how `bug-hunter` grades a refused call.
+The added fixture suites are CI-only and install nothing.
+
 ### Fixed
 
 - **`scripts/leak-check.sh` no longer reports a false "clean".** It used to
@@ -551,7 +556,8 @@ earlier release to upgrade from.
 
 Landed as pull requests [#1], [#2], [#3], and [#4].
 
-[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/JulesNsenda/claude-workflow/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.0...v2.0.1
