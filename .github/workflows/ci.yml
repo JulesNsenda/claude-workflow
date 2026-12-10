@@ -1272,105 +1272,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Prove every check can fail, one fixture each
-        # Runs on EVERY push and PR, not just tags. The real check below only
-        # fires on a tag push, so without these fixtures the script would sit
-        # unexercised between releases and first prove itself broken at the one
-        # moment it matters. Each assertion greps for THAT check's message
-        # rather than the exit status: several of these paths exit 1 for more
-        # than one reason, so exit-status-only assertions would let guards be
-        # deleted with the job still green (the same measurement that shaped
-        # the ref-check fixtures in scripts/tests/ref-check.d/).
-        #
-        # Invoked as `sh`, not `bash`, so the POSIX constraint is exercised
-        # rather than merely linted.
-        run: |
-          fx="$RUNNER_TEMP/version-fixture"
-          rm -rf "$fx"; mkdir -p "$fx"
-          printf '{\n  "name": "x",\n  "version": "1.2.3"\n}\n' > "$fx/good.json"
-
-          expect_clean() { # $1 = tag, $2 = manifest, $3 = label
-            if ! out=$(sh scripts/version-check.sh "$1" "$2" 2>&1); then
-              echo "::error::$3: expected clean but the checker failed:"; printf '%s\n' "$out"; exit 1
-            fi
-            printf '%s\n' "$out" | grep -qF 'version-check: clean' || {
-              echo "::error::$3: did not print the clean line"; printf '%s\n' "$out"; exit 1
-            }
-            echo "  ok — $3"
-          }
-
-          expect_fail() { # $1 = tag, $2 = manifest, $3 = message substring, $4 = label
-            # Note the `if`: steps run as `bash -e`, so a bare
-            # `out=$(failing-cmd)` would abort before the assertion below.
-            if out=$(sh scripts/version-check.sh "$1" "$2" 2>&1); then
-              echo "::error::$4: checker reported clean but should have failed"; exit 1
-            fi
-            printf '%s\n' "$out" | grep -qF "$3" || {
-              echo "::error::$4: expected message not found: $3"
-              printf '%s\n' "$out"; exit 1
-            }
-            echo "  ok — $4"
-          }
-
-          expect_clean 'v1.2.3' "$fx/good.json" 'matching tag and manifest pass'
-
-          # a prerelease tag is a first-class case, not a loud failure at the
-          # worst possible moment
-          printf '{\n  "version": "1.3.0-rc.1"\n}\n' > "$fx/rc.json"
-          expect_clean 'v1.3.0-rc.1' "$fx/rc.json" 'prerelease tag accepted'
-
-          expect_fail 'v1.2.4' "$fx/good.json" 'does not match' 'mismatched tag'
-
-          # THE WIRING BUG. `github.ref` is refs/tags/v1.2.3 and `github.ref_name`
-          # is v1.2.3; passing the wrong one would fail every release forever, and
-          # no bare-tag fixture can catch it. Hence its own message and its own
-          # case — deleting the guard makes this fail on shape instead, which is
-          # a different string, which is why the assertion greps the message.
-          expect_fail 'refs/tags/v1.2.3' "$fx/good.json" 'looks like a full git ref' 'full ref passed instead of ref_name'
-
-          expect_fail '1.2.3' "$fx/good.json" 'has an invalid shape' 'tag missing its v prefix'
-          expect_fail 'v1.2.3' "$fx/absent.json" 'not found (run from the repo root' 'missing manifest'
-
-          printf '{\n  "name": "x"\n}\n' > "$fx/nokey.json"
-          expect_fail 'v1.2.3' "$fx/nokey.json" 'has no "version" key' 'floor (no version key)'
-
-          printf '{\n  "version": "1.2.3",\n  "dep": { "version": "9.9.9" }\n}\n' > "$fx/twokeys.json"
-          expect_fail 'v1.2.3' "$fx/twokeys.json" 'ambiguous, refusing to guess' 'floor (ambiguous version keys)'
-
-          # THE REGRESSION. Same two keys, ONE line — which is what any reflow
-          # (`jq -c`, a formatter) produces. Counting matching LINES instead of
-          # occurrences made this a silent false clean: `v9.9.9` passed while the
-          # top-level version was 1.2.3, and the correct `v1.2.3` was rejected.
-          # Both directions are asserted, because the version that fails on the
-          # right tag is only half the symptom.
-          printf '{"name":"x","version":"1.2.3","dep":{"version":"9.9.9"}}\n' > "$fx/oneline.json"
-          expect_fail 'v9.9.9' "$fx/oneline.json" 'ambiguous, refusing to guess' 'regression (single-line nested version, wrong tag)'
-          expect_fail 'v1.2.3' "$fx/oneline.json" 'ambiguous, refusing to guess' 'regression (single-line nested version, right tag)'
-
-          printf '{\n  "version": 123\n}\n' > "$fx/unquoted.json"
-          expect_fail 'v1.2.3' "$fx/unquoted.json" 'could not extract its value' 'floor (unparseable value)'
-
-          printf '{\n  "version": "not-a-version"\n}\n' > "$fx/junk.json"
-          expect_fail 'v1.2.3' "$fx/junk.json" 'version has an invalid shape' 'manifest value rejected on shape'
-
-          # The arity guard exits 2, not 1, so expect_fail's helpers would read
-          # it as an ordinary failure — assert it on its own terms.
-          for args in '' 'a b c'; do
-            # shellcheck disable=SC2086 # deliberate word splitting: '' means no args
-            if out=$(sh scripts/version-check.sh $args 2>&1); then
-              echo "::error::arity guard: reported clean with [$args]"; exit 1
-            fi
-            printf '%s\n' "$out" | grep -qF 'usage: version-check.sh' || {
-              echo "::error::arity guard: no usage message with [$args]"; printf '%s\n' "$out"; exit 1
-            }
-          done
-          echo "  ok — wrong argument count prints usage"
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: version-check.sh fixtures (scripts/tests/version-check.sh)
+        # The fixtures for scripts/version-check.sh live in scripts/tests/version-check.d/,
+        # one file per CI step that used to sit here, each run as `bash -e <file>`
+        # as CI ran it. The "== <name>" headers locate a failure; locally, run one
+        # step with
+        #   bash scripts/tests/version-check.sh <name>
+        run: bash scripts/tests/version-check.sh
       - name: The real manifest must stay parseable on every push
         # The default-manifest path is the ONLY path the real check uses, and
-        # every fixture above passes an explicit manifest argument — so without
-        # this step, default-path resolution and extraction against the real
-        # .claude-plugin/plugin.json would first be exercised at release time,
-        # where recovery means deleting a pushed tag.
+        # every fixture in scripts/tests/version-check.d/ passes an explicit
+        # manifest argument — so without this step, default-path resolution and
+        # extraction against the real .claude-plugin/plugin.json would first be
+        # exercised at release time, where recovery means deleting a pushed tag.
         #
         # Non-tautological, and it never needs updating when the version is
         # bumped: v0.0.0 must NOT match, and it can only reach the comparison at
@@ -1499,7 +1416,8 @@ jobs:
         # Runs on EVERY push and PR (and so on tag pushes, where the job is
         # ref-agnostic like the rest of this file). Each assertion greps for THAT
         # check's message, never the exit status alone — the house rule, see the
-        # ref-check and version-guard jobs. Invoked as `sh`, not `bash`.
+        # fixtures in scripts/tests/ (ref-check.sh, version-check.sh). Invoked as
+        # `sh`, not `bash`.
         #
         # Two kinds of fixture, and the split is deliberate:
         #   - REAL-binary fixtures, built from `git archive HEAD` (no .git, no
