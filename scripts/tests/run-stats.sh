@@ -23,10 +23,11 @@
 #   - Each step here builds the directories it uses, so none leans on another;
 #     one that ever does must say so in its own header comment.
 #   - The first step prints which awk ran: the parser is exercised only on the
-#     default awk of the machine (mawk on CI's ubuntu-latest, usually gawk under
-#     Git Bash). Fixture 29 (CRLF input) proves something only where awk keeps
-#     the CR, as it does on Linux; gawk under Git Bash strips it. The
-#     authoritative run is mawk on Linux; a Git Bash run is informational.
+#     default awk of the machine (GNU awk on CI's ubuntu-latest, as its log
+#     showed when this moved; often mawk on Debian/WSL). Fixture 29 (CRLF input)
+#     proves something only where awk keeps the CR, as both do on Linux; gawk
+#     under Git Bash strips it. The authoritative run is Linux; a Git Bash run
+#     is informational.
 #   - Fixture 40 (an unreadable directory) needs chmod 000 to bite: it is
 #     skipped under root, and, with a printed line, wherever the directory is
 #     still enterable after chmod 000 (NTFS under Git Bash). A Linux run as
