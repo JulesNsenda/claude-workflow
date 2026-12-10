@@ -17,6 +17,47 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-10
+
+Minor: adds the `bug-hunter` agent and the escape list that feeds its brief.
+Nothing removed or renamed.
+
+### Added
+
+- **`bug-hunter`, an executing diff-stage critic for Gate 2.** It runs at the
+  frontier tier and hunts defects by reproducing them in a disposable copy of
+  the tree (scrubbed environment, closed git command list) rather than reading
+  code for a topic. Each finding carries an evidence field: `reproduced`,
+  `not runnable here` or `tried, not reproduced`. The README's section on it
+  records the injection residual, the removal threshold and what was declined.
+  Before release it was checked against seeded historical escapes and an
+  injection bait in a disposable copy.
+- **An escape list for its brief.** A defect both reviewer passes missed is
+  now noted in the plan as a fixed `escape: <category> — <one line>` line,
+  defined in `scripts/run-stats.example.md`. The orchestrator extracts those lines from the project's other dated plan
+  files and hands them over as data; with none,
+  the brief says `history: none usable`. Old plans need no backfill.
+
+### Changed
+
+- **Gate 2 launches every reviewer in one message**, `/code-review` alongside,
+  not only the plan panel.
+- **One fix-loop acceptance rule for every reviewer.** Findings keep their true
+  severity and carry `scope: fix | earlier`; only `fix` findings hold the loop
+  open, and a blocking finding is actioned or rejected with a written reason,
+  never dropped.
+- **Gate 3 and Gate 4 may overlap, opt-in.** Only on the background
+  `test-runner` route, only as a run-only re-run (in practice the *Re-verify after simplifying*
+  re-run), and only
+  when the two share no state. A content fingerprint of the working tree, taken
+  before and after, checks that the overlap held and fails closed. Otherwise
+  the gates run in sequence.
+- **The agent budget in *Commit per plan-item* is about 7 per plan-item** (was
+  about 6), for the extra Gate 2 reviewer.
+- **`scripts/run-stats.example.md`** states cross-reviewer dedupe once for the
+  `findings_*` keys, scopes the `effort_*` keys to the two predefined critics,
+  and defines the `escape:` line. The parser and the example's yaml block are unchanged.
+
 ## [2.0.1] - 2026-12-09
 
 Patch: re-checked against Claude Code 2.1.340. No agent, skill, rule or
@@ -452,7 +493,8 @@ earlier release to upgrade from.
 
 Landed as pull requests [#1], [#2], [#3], and [#4].
 
-[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/JulesNsenda/claude-workflow/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/JulesNsenda/claude-workflow/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/JulesNsenda/claude-workflow/compare/v1.5.0...v1.6.0

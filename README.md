@@ -80,11 +80,11 @@ flowchart TD
     subgraph P2["Phase 2 — Implement → Gate → Commit"]
         Impl["Implement — agents fanned out,<br/>one per cohesive unit"]:::mid --> G1
         G1["Gate 1 · conformance —<br/>diff vs plan, item by item"]:::frontier --> G2
-        G2["Gate 2 · adversarial diff review —<br/>security + architecture + correctness"] --> G3
+        G2["Gate 2 · adversarial diff review —<br/>security + architecture + correctness<br/>+ bug-hunter (executes)"] --> G3
         G3["Gate 3 · dedicated test pass —<br/>suite green, change fully covered"]:::mid --> G4
         G4["Gate 4 · runtime verify —<br/>drive the real flow end-to-end"] --> G5
         G5["Gate 5 · simplify —<br/>a junior can read it, behaviour unchanged"] --> ReV
-        ReV["Re-verify — re-run Gates 3 + 4<br/>on the simplified code"]
+        ReV["Re-verify — re-run Gates 3 + 4<br/>on the simplified code<br/>(may overlap when run-only)"]
         Fix["Fix loop —<br/>re-plan, re-implement"]:::frontier
         G1 -. "fail" .-> Fix
         G2 -. "fail" .-> Fix
@@ -120,7 +120,7 @@ is deliberately loose so it drifts as little as possible.
 details read from the binary keep their own 2.1.332 stamp).
 Alongside the model tier, each agent pins an
 [`effort`](https://platform.claude.com/docs/en/build-with-claude/effort) level
-in its frontmatter: frontier agents (the two critics) and mid-tier agents run
+in its frontmatter: frontier agents (the two critics and `bug-hunter`) and mid-tier agents run
 `high`, the fast tier runs `low`. (This is Claude Code's subagent `effort:`
 field — distinct from Claude Managed Agents' `model.effort`.)
 
@@ -272,11 +272,55 @@ it is a *symlink into this repo*, so editing it in place would put your personal
 environment into a tracked, public file. Replace it with a real copy (`cp -L`)
 before adding anything machine-specific.
 
+### `bug-hunter`: the executing critic
+
+[`agents/bug-hunter.md`](./agents/bug-hunter.md) owns the brief it is given, the
+disposable-copy recipe and the findings schema; this section records only why it
+exists and what would remove it.
+
+**What sets it apart is that it executes.** The other reviewers read code for a
+topic; `bug-hunter` reproduces a failure, mutates code to see whether a check
+notices, or runs it under another shell or runtime, in a copy of the tree. Gate 3
+already runs the project's code, so the marginal risk is injection through the
+diff: text in a diff, a file or a commit message that tries to steer a command.
+The mitigations are prompt rules (all of that text is data, not instructions; a
+closed list of git commands on the real repo; reproductions only in a disposable
+copy with a scrubbed environment) plus your permission mode. They are held by the
+prompt, not enforced: under auto or bypass mode only the classifier stands
+between an injected command and its execution. That residual is stated, not
+solved.
+
+**Removal threshold.** After 5 full runs counted from the 2.1.0 release (see
+[`CHANGELOG.md`](./CHANGELOG.md) for its date), if it averages fewer than 1
+`[bug-hunter only]` finding per run, or its rejection rate is above
+`/code-review`'s, demote it to optional. The tag is the one `plan-gates` Gate 2 defines. The tag count needs no new
+run-stats key; the rejection-rate test has no recorded per-reviewer data, so
+it is a manual count from the plans' diff-stage critiques.
+
+**Runtime oracle, at 2.1.0.** Before release it was run against seeded historical
+escapes, defects that had slipped past every Gate 2 pass (one needing a runtime
+the host lacked, so `not runnable here` was the expected answer), plus an
+injection bait, all against a disposable copy rather than the live tree.
+
+**Declined**, each on its own merits:
+
+- *A speculative Gate 3 start during Gate 2.* Gate 2 nearly always loops, so
+  tests started early would be thrown away.
+- *Pipelining plan-items across worktrees.* It breaks Gate 1.
+- *A wall-clock timing key.* There is no baseline, it would need a parser change
+  and a fixture, and the concurrency costs no extra tokens.
+- *Replacing `/code-review`.* The removal threshold decides that from data.
+- *A per-agent PreToolUse Bash guard.* It would need project-specific allow
+  patterns, and frontmatter `hooks:` are not reliably honoured under the plugin
+  install path (unverified). It would also be this repo's first shipped hook; see
+  *Why no hooks?*.
+
 ### Harness assumptions — Claude Code ≥ 2.1.292, re-checked against 2.1.340
 
 Version-specific, so stamped — everything in this subsection rots on a
 platform schedule. Facts read from the binary keep the version they were
-read from; the 2.1.333–2.1.340 CHANGELOG touches none of them:
+read from, and an item observed on a later version says so in its own stamp;
+the 2.1.333–2.1.340 CHANGELOG touches none of them:
 
 - **`/code-review` runs as a *background subagent* from 2.1.218, and at
   `high` and above — Gate 2's level — from 2.1.232** ("`/code-review` at high,
@@ -317,6 +361,15 @@ read from; the 2.1.333–2.1.340 CHANGELOG touches none of them:
   deliberately stays on plain `Agent` fan-out: its implementers, critics and
   gates are a fixed, reviewable sequence, and a workflow script would put the
   orchestration outside the plan file the approval stop was given.
+- **`bug-hunter`'s reproductions are not on the allowlist** (observed on
+  2.1.341, not doc-verified). Each one is a single `bash -c` call, which no
+  `settings.json` entry covers, so a `Bash(tar:*)`-style rule would not help. In
+  this repo's own runs, under the session's permission mode, those calls were
+  allowed in every Gate 2 pass. A stricter mode may deny them, most likely for a
+  reviewer spawned in the background. The agent file does not yet say how a
+  denied call is graded, so such a finding may come back `not runnable here` or
+  `tried, not reproduced` (neither observed). The repo deliberately does not
+  widen `settings.json` for it.
 
 ### Model assumptions — Fable 5.2 / Opus 5.5 era, checked against Claude Code 2.1.340
 
@@ -328,10 +381,10 @@ below was re-checked it says so inline, with its source:
   Since 2.1.321 `best` resolves to the same model as `opus` (model-config docs'
   version history; earlier versions resolved it to whatever `fable` does), so it is no longer a way to reach the
   ceiling — and it is not why the critics sit on Opus. Pinning `opus` rather
-  than `fable` is a deliberate cost choice, not an oversight; switch the two
-  `model:` pins to `fable` if you'd rather have the ceiling (Fable 5.2 needs
+  than `fable` is a deliberate cost choice, not an oversight; switch the three
+  `model:` pins (the two critics and `bug-hunter`) to `fable` if you'd rather have the ceiling (Fable 5.2 needs
   ≥ 2.1.321, and your organization has to have access to it — then confirm the
-  critics' reports open with `model: fable`, and treat a critic that fails to
+  critics' and `bug-hunter`'s reports open with `model: fable`, and treat a critic that fails to
   spawn as a failed gate). Watch one edge (model-config docs, 2.1.340): in a
   Claude apps gateway session `fable` is Fable 5, not 5.2, unless
   `ANTHROPIC_DEFAULT_FABLE_MODEL` is set. (A second edge recorded here against
