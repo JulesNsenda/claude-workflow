@@ -28,10 +28,9 @@
 #     the CR, as it does on Linux; gawk under Git Bash strips it. The
 #     authoritative run is mawk on Linux; a Git Bash run is informational.
 #   - Fixture 40 (an unreadable directory) needs chmod 000 to bite: it is
-#     skipped under root, and under Git Bash on NTFS, where chmod 000 is
-#     ignored, step 03 FAILS at fixture 40 (every other `::error::` line is
-#     real). A Linux run as non-root, WSL included, is the authoritative local
-#     run. The fix arrives in the next commit.
+#     skipped under root, and, with a printed line, wherever the directory is
+#     still enterable after chmod 000 (NTFS under Git Bash). A Linux run as
+#     non-root, WSL included, is the authoritative local run.
 #   - A step's `$0` is its own file here, where CI's was a temp script path. No
 #     step uses it (grepped when they were moved).
 #   - The 3 bodies were grepped when they were moved for `$_`, PIPESTATUS,

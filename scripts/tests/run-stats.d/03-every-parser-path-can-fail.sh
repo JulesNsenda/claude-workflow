@@ -447,15 +447,21 @@ expect 'Ratios over 2 complete run(s).' 'fixture 39 (both runs still count)'
 refute 'duplicate block' 'fixture 39 (not an exact duplicate)'
 
 # 40 - a directory that cannot be entered is reported, not skipped.
-# CI-only: NTFS has no chmod 000, and root ignores it, hence the guard.
-# Not mutation-verified locally for the same reason.
+# Root ignores chmod 000, and so does NTFS (Git Bash): both skip, the second
+# with a printed line, found by trying to enter the directory rather than by
+# guessing the platform.
 if [ "$(id -u)" != 0 ]; then
   fresh; mkdir -p "$fx/locked"
   { head_run; block 2026-08-17 locked-dir; } > "$fx/locked/p.md"
   chmod 000 "$fx/locked"
-  run "$fx/locked" || true
-  chmod 755 "$fx/locked"
-  expect 'run-stats: cannot enter directory:' 'fixture 40 (unreadable directory is reported)'
+  if ( cd "$fx/locked" ) 2>/dev/null; then
+    chmod 755 "$fx/locked"
+    echo "fixture 40 skipped: this filesystem ignores chmod 000 (NTFS under Git Bash), so the directory is still enterable"
+  else
+    run "$fx/locked" || true
+    chmod 755 "$fx/locked"
+    expect 'run-stats: cannot enter directory:' 'fixture 40 (unreadable directory is reported)'
+  fi
 fi
 
 # 41 - a pair shared by three files is still one pair, said once.

@@ -41,7 +41,7 @@ bash scripts/tests/leak-check.sh
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
 bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
 bash scripts/tests/version-check.sh         # the version-check fixtures, one file per CI step it replaced (scripts/tests/version-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
-bash scripts/tests/run-stats.sh             # the run-stats fixtures, one file per CI step it replaced (scripts/tests/run-stats.d/NN-<name>.sh); append a step name to run just that one, or --list to name them; under Git Bash step 03 fails at fixture 40 (NTFS ignores chmod 000), run it in WSL/Linux as non-root
+bash scripts/tests/run-stats.sh             # the run-stats fixtures, one file per CI step it replaced (scripts/tests/run-stats.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
 bash scripts/tests/steps-selftest.sh        # the steps.sh runner itself (its own CI job, step-runner); STEPS_RUNNER= points it at a mutant
 # A fixture block that is still inline in ci.yml is reproduced by saving its `run:` block (see below).
 

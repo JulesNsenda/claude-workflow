@@ -2,14 +2,15 @@
 # docs/ is gitignored, so CI never has real plan files. The tracked
 # example doubles as the fixture: if its keys drift from the parser,
 # this fails instead of the drift going unnoticed. Use a dedicated
-# directory — never $RUNNER_TEMP itself, which holds the leak
-# blocklist in the job above.
+# directory — never $RUNNER_TEMP itself, which every step of a run shares
+# (the RUNNER_TEMP paragraph of scripts/tests/steps.sh).
 fixture="$RUNNER_TEMP/plans-fixture"
 mkdir -p "$fixture"
 cp scripts/run-stats.example.md "$fixture/"
 # Which awk ran is part of the evidence: the parser is only ever
 # exercised on this runner's default, and mawk vs gawk differences
-# (see the CRLF fixture below) are exactly what a bare green hides.
+# (see fixture 29 in 03-every-parser-path-can-fail.sh) are exactly what a
+# bare green hides.
 { awk -W version 2>/dev/null </dev/null || awk --version </dev/null; } | head -1 || true
 # stderr is captured apart from stdout: any warning at all (near-miss
 # heading, unclosed fence, second block) means the example drifted.
