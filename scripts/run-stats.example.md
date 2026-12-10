@@ -71,20 +71,22 @@ escalated_from: none
 |---|---|---|
 | `date`, `slug` | Match the plan filename. | plan written |
 | `gear` | `full` or `light`. Anything else is listed by file:line and the run is left out of the ratios. | plan written (full) / close (light) |
-| `effort_plan` | Effort level the two predefined critics (`security-critic`, `architecture-critic`) were **spawned at** in the plan pass: the level the orchestrator spawned them at, self-reported like a `model:` line, not attestation. Task-fit critics are out of scope of this key. Re-count if the plan is revised and re-reviewed before approval. | plan written |
-| `effort_diff` | As `effort_plan`, for the diff pass: the level the two predefined critics were spawned at, defined as for `effort_plan`. `mixed` if a later pass ran at a different effort. | each Gate 2 triage |
-| `findings_plan_actioned` | Findings that changed the work. Re-count the `findings_plan_*` keys if the plan is revised and re-reviewed before approval. | plan written |
+| `effort_plan` | Effort level the two predefined critics (`security-critic`, `architecture-critic`) were **spawned at** in the plan pass: the level the orchestrator spawned them at, self-reported like a `model:` line, not attestation. Task-fit critics, `bug-hunter` included, are out of scope of this key. Re-count if the plan is revised and re-reviewed before approval. | plan written |
+| `effort_diff` | As `effort_plan`, for the diff pass: the level the two predefined critics were spawned at, defined as for `effort_plan`, so task-fit critics, `bug-hunter` included, are not recorded here either. `mixed` if a later pass ran at a different effort. | each Gate 2 triage |
+| `findings_plan_actioned` | Findings that changed the work. Re-count the `findings_plan_*` keys if the plan is revised and re-reviewed before approval. A finding raised by several reviewers in the same pass counts once, at the highest grade any reviewer gave it, with an `also raised by: <agents>` line under it in the critiques. | plan written |
 | `findings_diff_actioned` | Findings that changed the work. Running totals across passes, counting each distinct finding once: one raised again in a later pass is not re-added. | each Gate 2 triage |
 | `findings_plan_rejected` | Findings consciously rejected **with a written reason**. Not a failure — this is the critic-noise signal. | plan written |
 | `findings_diff_rejected` | As `findings_plan_rejected`, for the diff pass. Running totals, as for `findings_diff_actioned`. | each Gate 2 triage |
 | `findings_plan_dropped` | `medium`/`low` findings dropped without individual reasons. Counted so the rejection rate can't read as a whole-panel number when it only saw the severe tail. | plan written |
 | `findings_diff_dropped` | As `findings_plan_dropped`, for the diff pass. Running totals, as for `findings_diff_actioned`. | each Gate 2 triage |
-| `escaped` | Defects **both critic passes missed**, caught at Gate 3, Gate 4, or by you afterwards. The most important number here. In a light run: defects the one reviewer missed, caught by the test or the runtime check before the run was done. | close |
+| `escaped` | Defects **both critic passes missed**, caught at Gate 3, Gate 4, or by you afterwards, each noted as an `escape:` line (format below). The most important number here. In a light run: defects the one reviewer missed, caught by the test or the runtime check before the run was done. | close |
 | `escaped_late` | Defects found **after the run closed**, traced back to it (see *Late escapes*). An integer; an absent key reads as 0. Only the Late escapes procedure writes it, and only integers. Never seeded, exempt from the `pending` scan and not a ratio counter; any other value is listed by the parser as not counted. | after close — see Late escapes |
 | `agents_spawned` | Total across both phases, including fix-loop re-runs. Seeded with the Phase 1 count, then a running total; at close, add agents spent on work that never reached a commit. | plan written, then each plan-item commit, and at close |
 | `gates_failed` | Which of gates 1–5 needed a fix loop: `none`, `pending`, `unknown`, or a list such as `2,4`. It is a list of gate numbers, not a count — `2` means gate 2 looped. Spaces around commas are ignored, brackets are dropped, order is normalised and duplicates collapsed, so `[4, 2]` reads as `2,4`. Each gate is listed once however many loops it took. Gate 5's re-verification counts as Gate 5, not as a second failure of gates 3–4. It is a dimension, not a ratio counter: apart from `pending`, it never excludes a run from the ratios. A value that is none of those is reported on its own line. Seeded `none`; on the first fix loop *replace* `none` with that gate, on later loops append (`none,2` is not a valid value). | each fix loop |
 | `gates_failed_first_pass` | **Legacy only.** The older count of gates that needed a fix loop. Old blocks keep parsing and show as `n=2` in the GATES column; new blocks don't write it. | never — omit |
 | `escalated_from` | The gear the task *started* at if it moved up (`skip`, `light`); `none` if it started where it finished. | plan written |
+
+All `findings_*` keys dedupe across reviewers the way `findings_plan_actioned` says: a finding raised by several reviewers in the same pass counts once, at the highest grade any gave it, with an `also raised by:` line under it in the critiques (the diff-stage critiques for `findings_diff_*`).
 
 **Light gear.** A light run writes one short block when it closes, appended to
 `docs/plans/light-runs.md` under its own heading (`## Run stats — <date> <slug>`),
@@ -119,8 +121,10 @@ that one is a closed example CI parses.
 
 `escaped` stays `pending` until close, so an abandoned run can never enter the
 ratios with a structural zero. When Gate 3 or Gate 4 catches a defect both
-critic passes missed, note it in the plan (diff-stage critiques); at close,
-`escaped` is the count of those notes.
+critic passes missed, note it in the plan (diff-stage critiques) as a bare line
+starting `escape: ` (a leading `- ` list marker is tolerated) then `<category> — <one line>` (category from the
+`bug-hunter` agent's list, or `other`); the fixed line is what lets later runs
+grep an escape list from past plans. At close, `escaped` is the count of those notes.
 
 ## Late escapes
 
