@@ -20,7 +20,7 @@ touching when a tier moves to a different model family):
 | **fast** | reading, search, discovery | Haiku | low |
 
 (**Effort** = the pinned `effort:` per tier; the main session can't be pinned,
-so frontier means your `/effort high`. Rationale in the README.)
+so frontier means your `/effort high`. Rationale in `guide/models-and-effort.md` in the claude-workflow clone.)
 
 ## Right-sizing: three gears
 
