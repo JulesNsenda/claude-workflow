@@ -31,6 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prove the guard fails closed (fixtures; no secret needed)
+        # Runs before the secret check, so forks and secret-less runs still
+        # prove that a git grep error is never reported as "clean".
+        run: bash scripts/tests/leak-check.sh
       - name: Grep tracked files against the private blocklist
         env:
           # One extended regex per line. Lives in repo settings, NOT in the
@@ -97,13 +101,27 @@ jobs:
           }
           echo "  ok — empty file list rejected"
 
+  bug-hunter-recipe:
+    name: bug-hunter copy recipe (fixtures)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Run the fixtures against the block in agents/bug-hunter.md
+        # The block is extracted from the agent file, so what is tested is
+        # what ships. Every older version of it fails at least two cases here
+        # on Linux (more on Windows, where the junction cases bite).
+        run: bash scripts/tests/bug-hunter-recipe.sh
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Lint shell scripts
-        run: shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh
+        run: shellcheck install.sh scripts/leak-check.sh scripts/run-stats.sh scripts/ref-check.sh scripts/version-check.sh scripts/settings-drift.sh scripts/plugin-validate.sh scripts/tests/leak-check.sh scripts/tests/bug-hunter-recipe.sh
 
   run-stats:
     name: run-stats.sh smoke test
