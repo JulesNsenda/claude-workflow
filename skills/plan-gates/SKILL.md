@@ -10,8 +10,8 @@ description: >-
   (implement on mid-tier agents, five gates — conformance, adversarial diff
   review, tests, runtime, simplify — fix loop, commit per item, change
   summary).
-# No `effort:` pin here, deliberately — see the README's effort section. A skill
-# effort field OVERRIDES the session level rather than flooring it, so pinning
+# No `effort:` pin here, deliberately — see guide/models-and-effort.md in the
+# claude-workflow clone. A skill effort field OVERRIDES the session level rather than flooring it, so pinning
 # `high` would clamp a deliberate `/effort xhigh` run down for the whole
 # procedure. That is the same argument this repo already rejected for a `medium`
 # pin on the security gate.
@@ -146,8 +146,8 @@ has become `unknown` stays `unknown`.
    approach? anything derailed? Pass/fail per item.
 4. **Gate 2 · Adversarial diff review.** Launch every `Agent`-spawned reviewer
    **in one message**, as the plan panel does, with the `/code-review` skill
-   launched alongside (it runs as a background agent — see the README's
-   harness-assumptions section). Who runs, on the actual diff — bugs live in
+   launched alongside (it runs as a background agent — see
+   `guide/harness.md` in the claude-workflow clone). Who runs, on the actual diff — bugs live in
    code, not plans:
    - **`security-critic`** and **`architecture-critic`**, at the same effort as
      the plan pass (Phase 1 step 3, *Adversarial panel*);
@@ -155,8 +155,8 @@ has become `unknown` stays `unknown`.
    - for a diff touching auth, payments or data, an added task-fit critic;
    - **`bug-hunter`**;
    - a correctness pass via the built-in `/code-review` skill, naming the level
-     explicitly and never invoking it bare (the README's harness-assumptions
-     section carries the version-stamped reason), plus the built-in
+     explicitly and never invoking it bare (`guide/harness.md` in the clone carries
+     the version-stamped reason), plus the built-in
      `/security-review` where it fits, on security-sensitive diffs.
 
    If a project-aware critic ran at plan stage, run it again here, and name the
@@ -356,7 +356,7 @@ has become `unknown` stays `unknown`.
    a `pending` must not survive the close.
 13. **Capture what you learned.** Write durable decisions and gotchas to
     memory. Keep an entry to three things — the decision,
-    the why, and the trap it avoids; the README covers the shape. What has
+    the why, and the trap it avoids. What has
     proved worth keeping: architectural decisions and the
     alternatives rejected, non-obvious constraints discovered in the
     codebase, gotchas that cost real time, and conventions inferred from the

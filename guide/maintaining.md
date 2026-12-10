@@ -1,0 +1,92 @@
+# Maintaining this repo
+
+CI, repo hygiene and how releases are cut. Day-to-day commands for working on the repo are in [`.claude/CLAUDE.md`](../.claude/CLAUDE.md).
+
+## Repo hygiene
+
+CI runs `shellcheck` on the shell scripts, PSScriptAnalyzer on the PowerShell
+installer and the PowerShell drift script, two **settings-drift** jobs (the
+fixtures in [`scripts/settings-drift-fixtures/`](../scripts/settings-drift-fixtures/README.md)
+run through `settings-drift.sh` on Linux and `settings-drift.ps1` under Windows
+PowerShell 5.1 and PowerShell 7, plus the installers run against a scratch home
+to check the drift report, the symlink cases and that a dry run writes nothing),
+a **smoke test** that parses
+[`scripts/run-stats.example.md`](../scripts/run-stats.example.md) with
+`run-stats.sh` — so the format doc and the parser can't drift apart silently —
+a **reference check** ([`ref-check.sh`](../scripts/ref-check.sh)) that fails the
+build when the docs and the agent/skill tree stop agreeing — a renamed or
+deleted agent leaves either a dangling mention or a definition nothing points
+at, and neither used to fail anything — and a **leak guard**: the build fails if
+any blocklisted private string lands in the tree, or if any tracked Markdown
+file is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
+`LEAK_BLOCKLIST` GitHub Actions secret — one regex per line) precisely so the
+repo never has to name the things it must not contain.
+
+The reference check gets its own guard, because a checker that quietly matches
+nothing exits 0 forever and reads as green. Its CI job carries one deliberately
+broken fixture per check, and asserts the *message* each one produces rather
+than just a non-zero exit — asserting the exit code alone was measured to let
+three of the four checks be deleted with the job still passing. The same
+measurement killed an earlier CRLF fixture that turned out to be tautological.
+
+A **plugin-validate** job runs [`plugin-validate.sh`](../scripts/plugin-validate.sh)
+against the checkout under an exact Claude Code version, because the validator's
+rules move between releases (the reserved-name rule that rejected this repo's old
+plugin name appears in no changelog). The binary is the platform package from the
+npm registry, fetched by exact version, checked against a recorded sha512 and run
+straight out of the tarball — no `npm install`, so no lifecycle scripts, and no
+secrets in the job. The script reads the validator's JSON and asserts the verdict
+*and* what is expected to be said: exactly one content warning (the root
+`CLAUDE.md` is not loaded by a plugin install — it is the product for a clone
+install, so `--strict` can never pass here, and any new warning, such as a
+file with no frontmatter `description`, fails) and no directory finding but the
+missing icon; `advice[]` is out of scope, and so are frontmatter field names
+and values, which the validator does not check. It carries the same
+one-fixture-per-failure self-guard, using the real pinned binary where a tree can provoke the
+failure and tiny stub binaries where none can. The expected version is a
+mandatory argument that the job takes from its single pin, so bumping the pin is
+a deliberate PR (the version and its integrity, on adjacent lines) and it shows
+what the newer validator says. The pin is trusted, not proven: a compromised
+pinned binary could forge green as well as red.
+
+## Releases
+
+Two things carry the version that a *consumer* reads — the git tag a clone pins
+with `git checkout v1.0.0`, and the `version` field in the plugin manifest a
+plugin install reads. [`version-check.sh`](../scripts/version-check.sh) asserts
+they agree, and CI runs it on tag pushes. So the order is **push the tag, wait
+for CI, then create the release**: the check is deliberately detective rather
+than preventive, and a tag that nothing has consumed yet is cheap to delete and
+re-cut. What it exists to prevent is the two disagreeing *silently*.
+
+`CHANGELOG.md` is a third carrier and is **not** guarded — cutting a tag whose
+version has no matching changelog heading still passes. That leg stays a human
+check for now.
+
+The workflow triggers on `*`, not `v*`, on purpose. The trigger filter is the
+real gate on which tags get checked, so a `v*` filter would mean `git tag 1.1.0`
+runs no CI at all — the guard silently absent at exactly the moment it exists
+for. Matching every tag lets the script's own shape check reject a non-`v` tag
+loudly instead.
+
+It carries the same self-guard as the reference check — a fixture per failure
+mode, asserting the message rather than the exit status — and those fixtures run
+on every push, not only on tags, so the script can't sit unexercised between
+releases and first prove itself broken at the one moment it matters. Two of them
+aren't about the script at all. One covers a wiring mistake in the CI file:
+`github.ref` is `refs/tags/v1.0.0` while `github.ref_name` is `v1.0.0`, and
+passing the former would fail every release forever without a bare-tag fixture
+ever noticing. Another runs the script against the *real* manifest on every
+push — otherwise the default-manifest path, which is the only path a release
+uses, would first be exercised at tag time.
+
+One guard has no fixture and can't have one: the multi-line-value refusal is
+unreachable while the key-count floor above it stands, and is verified by
+mutation instead. That floor counts *occurrences*, not matching lines, because
+counting lines inverted the whole check on a single-line manifest — `v9.9.9`
+passed clean against a manifest whose real version was `1.2.3`. The regression
+fixture asserts both directions.
+
+What the version numbers themselves mean — and why "breaking" is read against
+the installed surface rather than an API — is in
+[`CHANGELOG.md`](../CHANGELOG.md).

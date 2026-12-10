@@ -12,7 +12,7 @@ model: haiku
 # built-in, the override no longer sees a project's CLAUDE.md or CLAUDE.local.md, so
 # its guards are its own body, the settings.json permissions and managed policy.
 omitClaudeMd: true
-# Haiku 5.5 takes an effort level, so `low` is pinned; for Haiku 4.5 (no effort) see the README's effort section.
+# Haiku 5.5 takes an effort level, so `low` is pinned; for Haiku 4.5 (no effort) see guide/models-and-effort.md.
 effort: low
 ---
 

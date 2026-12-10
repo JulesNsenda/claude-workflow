@@ -17,6 +17,29 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+### Changed
+
+- **The README is now a one-screen overview.** The long-form sections moved,
+  word for word, into [`guide/`](./guide/): workflow diagram, models and
+  effort, harness assumptions, `bug-hunter` design notes, run stats, memory,
+  install, design notes, maintaining. The pointers in `CLAUDE.md`, the
+  `plan-gates` skill, `agents/explore.md` and `scripts/plugin-validate.sh`
+  name the new files. A *Releases* stub keeps the old `README.md#releases` link
+  working. Where the old sections went, for links in earlier entries:
+  *As a diagram* → `guide/workflow.md`; *Assumptions, and the knobs behind
+  them* and *Model assumptions* → `guide/models-and-effort.md`; *Nesting* and
+  *Harness assumptions* → `guide/harness.md`; the `bug-hunter` section →
+  `guide/executing-critic.md`; *Measuring the workflow* → `guide/run-stats.md`;
+  *Memory* → `guide/memory.md`; *Install*, *What the installer does*,
+  *Uninstall*, *Alternative: load as a plugin*, *Local, private overrides* and
+  *Making your own skill* → `guide/install.md`; *Why no hooks?* →
+  `guide/design-notes.md`; *Repo hygiene* and *Releases* →
+  `guide/maintaining.md`.
+- **`ref-check.sh` check 4 covers `guide/*.md`.** Each guide file's relative
+  links must exist, resolved from `guide/`; one leading `../` back to the repo
+  root is allowed there and nothing else climbs. A fixture per new failure
+  message, plus a zero-links floor.
+
 ## [2.1.0] - 2026-12-10
 
 Minor: adds the `bug-hunter` agent and the escape list that feeds its brief.

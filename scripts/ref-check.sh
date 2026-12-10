@@ -29,10 +29,12 @@
 #      treat it as a checker bug. A name's own SKILL.md/agent file doesn't
 #      count as that mention — every inventory item must be found by someone
 #      else.
-#   4. README link targets — every relative link target in README.md
+#   4. README link targets — every relative link target in README.md and
+#      guide/*.md
 #      (`](target)`, `](target "title")`, `](target#anchor)`) must exist on
 #      disk. Absolute targets and any target containing a `..` path component
-#      are rejected outright, distinctly from "does not exist".
+#      are rejected outright, distinctly from "does not exist" — except that a
+#      guide/*.md target may start with one `../`, back to the repo root.
 #
 # Check 2's matching rule (the part worth getting wrong quietly):
 #   - strip \r; drop fenced code blocks (``` or ~~~, optionally indented);
@@ -368,8 +370,12 @@ done < "$tmp/inventory.tsv"
 # wildly outside it. ---
 check4_fail=0
 : > "$tmp/readme_links.txt"
-if [ -f README.md ]; then
-  grep -oE '\]\([^)]+\)' README.md | sed -E 's/^\]\(//; s/\)$//' > "$tmp/readme_link_targets_raw.txt"
+: > "$tmp/guide_links.txt"
+
+# extract_links FILE OUT — the relative link targets of FILE, one per line,
+# with any "title" and #anchor stripped, appended to OUT.
+extract_links() {
+  grep -oE '\]\([^)]+\)' "$1" | sed -E 's/^\]\(//; s/\)$//' > "$tmp/link_targets_raw.txt"
   while IFS= read -r raw; do
     [ -n "$raw" ] || continue
     case "$raw" in
@@ -380,37 +386,72 @@ if [ -f README.md ]; then
     target=$(printf '%s' "$raw" | sed -E 's/[[:space:]]+"[^"]*"[[:space:]]*$//')
     target=$(printf '%s' "$target" | sed -E 's/#[^#]*$//')
     [ -n "$target" ] || continue
-    printf '%s\n' "$target" >> "$tmp/readme_links.txt"
-  done < "$tmp/readme_link_targets_raw.txt"
+    printf '%s\n' "$target" >> "$2"
+  done < "$tmp/link_targets_raw.txt"
+}
 
+# check_links FILE DIR LIST — every target in LIST, written in FILE, must
+# exist. DIR is FILE's directory with a trailing slash, or empty at the root.
+# A file one level down (guide/*.md) may climb back to the root with exactly
+# one LEADING `../` — so a target can never leave the repo — and nothing
+# else: a `..` anywhere else is rejected as at the root, where none is allowed.
+check_links() {
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     case "$rel" in
       /*)
         # shellcheck disable=SC2016 # literal backtick pair, not command substitution
-        printf 'ref-check: README.md link target `%s` is absolute — link targets must be repo-relative\n' "$rel" >&2
+        printf 'ref-check: %s link target `%s` is absolute — link targets must be repo-relative\n' "$1" "$rel" >&2
         check4_fail=1
         continue
         ;;
     esac
-    case "/$rel/" in
+    path=$rel
+    if [ -n "$2" ]; then
+      case "$rel" in
+        ../*) path=${rel#../} ;;
+        *) path="$2${rel#./}" ;;
+      esac
+    fi
+    case "/$path/" in
       */../*)
-        # shellcheck disable=SC2016 # literal backtick pairs, not command substitution
-        printf 'ref-check: README.md link target `%s` contains a `..` path component — link targets must stay inside the repo\n' "$rel" >&2
+        if [ -n "$2" ]; then
+          # shellcheck disable=SC2016 # literal backtick pairs, not command substitution
+          printf 'ref-check: %s link target `%s` has a `..` beyond the one leading `../` — link targets must stay inside the repo\n' "$1" "$rel" >&2
+        else
+          # shellcheck disable=SC2016 # literal backtick pairs, not command substitution
+          printf 'ref-check: %s link target `%s` contains a `..` path component — link targets must stay inside the repo\n' "$1" "$rel" >&2
+        fi
         check4_fail=1
         continue
         ;;
     esac
-    if [ ! -e "$rel" ]; then
+    if [ ! -e "$path" ]; then
       # shellcheck disable=SC2016 # literal backtick pair, not command substitution
-      printf 'ref-check: README.md links to `%s`, which does not exist\n' "$rel" >&2
+      printf 'ref-check: %s links to `%s`, which does not exist\n' "$1" "$rel" >&2
       check4_fail=1
     fi
-  done < "$tmp/readme_links.txt"
+  done < "$3"
+}
+
+if [ -f README.md ]; then
+  extract_links README.md "$tmp/readme_links.txt"
+  check_links README.md "" "$tmp/readme_links.txt"
 else
   echo "ref-check: README.md not found at repo root" >&2
   check4_fail=1
 fi
+
+# The long-form docs the README links to. Same rules, checked per file.
+guide_files=0
+for g in guide/*.md; do
+  [ -f "$g" ] || continue
+  guide_files=$((guide_files + 1))
+  : > "$tmp/one_guide_links.txt"
+  extract_links "$g" "$tmp/one_guide_links.txt"
+  check_links "$g" "guide/" "$tmp/one_guide_links.txt"
+  cat "$tmp/one_guide_links.txt" >> "$tmp/guide_links.txt"
+done
 
 fail=0
 if [ "$check1_fail" -eq 1 ]; then fail=1; fi
@@ -434,6 +475,10 @@ if [ ! -s "$tmp/forward_checked.tsv" ]; then
 fi
 if [ ! -s "$tmp/readme_links.txt" ]; then
   echo "ref-check: zero relative link targets found in README.md; refusing to report a false clean pass — link extraction is broken" >&2
+  fail=1
+fi
+if [ "$guide_files" -gt 0 ] && [ ! -s "$tmp/guide_links.txt" ]; then
+  echo "ref-check: zero relative link targets found in guide/*.md; refusing to report a false clean pass — link extraction is broken" >&2
   fail=1
 fi
 

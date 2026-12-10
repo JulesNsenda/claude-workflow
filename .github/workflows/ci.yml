@@ -1511,6 +1511,42 @@ jobs:
           build_good
           rm -f "$fx/README.md"
           expect_fail 'README.md not found at repo root' 'check 4 (missing README.md)'
+
+          # guide/*.md — the long-form docs, one level down. A target there
+          # may climb back to the root with exactly one leading `../`.
+          # The good case must pass clean, so a check that rejected every
+          # `../` would fail here rather than read as a stricter guard.
+          build_good
+          mkdir -p "$fx/guide"
+          printf '# G\n\n[c](../agents/demo-critic.md) [o](./other.md) [r](../README.md#top)\n' > "$fx/guide/g.md"
+          printf '# O\n\n[g](./g.md)\n' > "$fx/guide/other.md"
+          if ! out=$(REF_CHECK_ALLOW_UNTRACKED=1 sh scripts/ref-check.sh "$fx" 2>&1); then
+            echo "::error::check 4 (good guide links): checker failed on valid guide links"
+            printf '%s\n' "$out"; exit 1
+          fi
+          echo "  ok — check 4 (good guide links pass)"
+
+          # a guide link to a file that does not exist, resolved from guide/
+          printf '# G\n\n[c](../agents/demo-critic.md) [x](../missing.md)\n' > "$fx/guide/g.md"
+          expect_fail 'guide/g.md links to `../missing.md`, which does not exist' 'check 4 (dangling guide link)'
+
+          # a sibling link is resolved from guide/, not from the root: the
+          # target exists at the root but not next to the guide file
+          printf '# G\n\n[c](../agents/demo-critic.md) [x](./README.md)\n' > "$fx/guide/g.md"
+          expect_fail 'guide/g.md links to `./README.md`, which does not exist' 'check 4 (guide link resolved from its own folder)'
+
+          # a second `..` would leave the repo
+          printf '# G\n\n[c](../agents/demo-critic.md) [x](../../outside.md)\n' > "$fx/guide/g.md"
+          expect_fail 'has a `..` beyond the one leading `../`' 'check 4 (guide link escaping the repo)'
+
+          # an absolute target is rejected in guide/ too
+          printf '# G\n\n[c](../agents/demo-critic.md) [x](/etc/passwd)\n' > "$fx/guide/g.md"
+          expect_fail 'guide/g.md link target `/etc/passwd` is absolute' 'check 4 (absolute guide link)'
+
+          # floor — guide files exist but no relative link is extracted
+          printf '# G\n\n[ext](https://example.com)\n' > "$fx/guide/g.md"
+          printf '# O\n\nno links\n' > "$fx/guide/other.md"
+          expect_fail 'zero relative link targets found in guide/*.md' 'floor (zero guide link targets)'
       - name: Prove root-resolution edge cases
         run: |
           # A non-directory root, and no root argument outside a git repo

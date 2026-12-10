@@ -55,7 +55,7 @@
 #      stopped saying it, which is a change a human should look at; two means a
 #      new warning arrived and nobody read it. The warning itself is expected —
 #      the repo-root CLAUDE.md is the shipped product for a clone install, and
-#      a plugin install does not load it (see the README);
+#      a plugin install does not load it (see guide/install.md);
 #   6. every directory finding is ICON_MISSING. Any finding with another code
 #      is refused whatever its severity, so a new "error" or "info" finding
 #      forces a conscious allowlist edit instead of passing unread (a real icon

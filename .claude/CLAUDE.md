@@ -149,12 +149,18 @@ In those three, they are not:
    least once *outside its own defining file*, across root `CLAUDE.md` +
    `skills/**/SKILL.md` + `README.md`. Trimming a mention out of the root
    `CLAUDE.md` can break this even though nothing was renamed.
-4. **README relative links must exist**; absolute targets and any `..` component
-   are rejected outright.
+4. **README and `guide/*.md` relative links must exist**; absolute targets are
+   rejected outright, and so is any `..` component — except one leading `../`
+   in a `guide/` file, back to the repo root. A `guide/` link resolves from
+   `guide/`, so `./x.md` there means `guide/x.md`.
 
 Every `ref-check.sh` check also **fails loudly on an empty result** (zero
-inventory, zero tokens, zero classified tokens, zero README links) rather than
+inventory, zero tokens, zero classified tokens, zero README links, zero guide links when guide files exist) rather than
 reporting a false clean pass.
+
+`guide/*.md` (the long-form docs split out of the README) counts for check 4
+only. Backticked names there are neither forward- nor reverse-checked, so the
+README must still backtick every agent and skill itself.
 
 `scripts/plugin-validate.sh` (the plugin-validate job) is a separate check with
 its own invariants, which file moves and new files break just as easily as
