@@ -17,6 +17,19 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scripts/leak-check.sh` says what it covered, and no longer passes having
+  searched less than intended.** Every run prints the repo it scanned, the
+  number of tracked files and the number of patterns. Two quiet passes now
+  exit 2: running from another project's folder (the search really ran there
+  and really found nothing) and a repo with no tracked files. The scanned repo
+  must be the one the script lives in; to scan another, run from it with
+  `LEAK_CHECK_REPO=<path>` naming it. Every counted file is searched: the
+  index as well as the work tree, so a tracked file deleted locally or left
+  out of a sparse checkout is no longer skipped. A `git grep` match that names
+  no file is an error too. New fixtures for each, verified by mutation.
+
 ## [2.4.0] - 2026-12-10
 
 Minor: new fixture-suite scripts under `scripts/tests/` and a new CI job. They

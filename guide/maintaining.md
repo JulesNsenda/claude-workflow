@@ -23,7 +23,11 @@ at, and neither used to fail anything — and a **leak guard**: the build fails 
 any blocklisted private string lands in the tree, or if any tracked Markdown
 file or shell script is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
 `LEAK_BLOCKLIST` GitHub Actions secret — one regex per line) precisely so the
-repo never has to name the things it must not contain.
+repo never has to name the things it must not contain. Each run prints the repo
+it scanned and how many tracked files and patterns it checked, and a run that
+would check nothing, or check another repo than the one the script lives in,
+fails instead of reading as clean (to scan another repo on purpose, run from it
+with `LEAK_CHECK_REPO=<path>` naming it).
 
 The reference check gets its own guard, because a checker that quietly matches
 nothing exits 0 forever and reads as green. Its CI job carries one deliberately
