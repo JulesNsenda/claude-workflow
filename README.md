@@ -88,6 +88,7 @@ Drawn as a flowchart, with the model tier of each step: [guide/workflow.md](./gu
 - [Memory](./guide/memory.md): how the built-in memory is used.
 - [Install, uninstall and the plugin route](./guide/install.md), plus local, private overrides.
 - [Design notes](./guide/design-notes.md): why no hooks.
+- [Gate audit](./guide/gate-audit.md): which gates fail when they did no work, and which still pass.
 - Making your own skill: copy [`skills/example-skill`](./skills/example-skill/SKILL.md); see [guide/install.md](./guide/install.md#making-your-own-skill).
 - [Maintaining this repo](./guide/maintaining.md): CI, repo hygiene, releases.
 
