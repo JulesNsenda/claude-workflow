@@ -54,10 +54,14 @@ fi
 #   outside any repo (a copied mutant, an unpacked archive) has nothing to
 #   compare with, so it needs LEAK_CHECK_REPO too.
 # - zero tracked files: a repo with nothing added used to say "clean".
-# The count is of tracked paths (what git grep is handed), NUL-counted so a
-# file name with a newline cannot skew it. A tracked file deleted from the
-# work tree is counted but has nothing to read. The pattern count is printed,
-# never the patterns.
+# The count is of tracked paths, NUL-counted so a file name with a newline
+# cannot skew it, and every one of them is searched (below). The pattern count
+# is printed, never the patterns: that tells a public CI log how many private
+# strings exist and when that number changes. Considered and accepted, because
+# a run that cannot say it checked zero patterns is the failure this prevents.
+# The script's own path comes from BASH_SOURCE, not $0: `bash leak-check.sh`
+# found on PATH leaves $0 a bare name, whose dirname is the cwd, so the
+# wrong-repo comparison would compare the cwd's repo with itself.
 toplevel() { # print the canonical top of the work tree holding $1, or fail
   local t
   t=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) && [[ -n "$t" ]] && (cd "$t" && pwd -P)
@@ -71,7 +75,7 @@ if [[ -n "${LEAK_CHECK_REPO:-}" ]]; then
     echo "leak-check: LEAK_CHECK_REPO=$LEAK_CHECK_REPO is not inside a git work tree, so nothing was checked — not a clean result." >&2
     exit 2
   fi
-elif ! want=$(toplevel "$(dirname "$0")"); then
+elif ! want=$(toplevel "$(dirname "${BASH_SOURCE[0]}")"); then
   echo "leak-check: this script is not inside a git work tree, so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan." >&2
   exit 2
 fi
@@ -87,8 +91,18 @@ if [[ "$nfiles" -eq 0 ]]; then
 fi
 echo "leak-check: scanning $nfiles tracked files in $root against $npats patterns"
 
-rc=0
-files=$(git -C "$root" grep -liE -f "$pats" -- ':(top)' 2>/dev/null) || rc=$?
+# Two passes, so the set searched is the set counted. git grep on the work
+# tree reads only the files present there: a tracked file deleted locally, or
+# left out by a sparse checkout, was counted but never read, though its
+# committed content is exactly what would leak. --cached reads every index
+# entry; the work-tree pass adds edits not yet staged, which `git commit -a`
+# would carry. A hit in either blocks; an error in either fails.
+rc=0; wrc=0
+files=$(git -C "$root" grep --cached -liE -f "$pats" -- ':(top)' 2>/dev/null) || rc=$?
+wfiles=$(git -C "$root" grep -liE -f "$pats" -- ':(top)' 2>/dev/null) || wrc=$?
+if [[ $rc -le 1 && $wrc -gt 1 ]]; then rc=$wrc; fi
+if [[ $rc -eq 1 && $wrc -eq 0 ]]; then rc=0; fi
+files=$(printf '%s\n%s\n' "$files" "$wfiles" | grep -v '^$' | sort -u || true)
 
 # A match with no file name to show is not a result either way.
 if [[ $rc -eq 0 && -z "$files" ]]; then rc=3; fi

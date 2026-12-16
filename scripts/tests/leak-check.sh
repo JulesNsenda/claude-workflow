@@ -109,22 +109,53 @@ script="$F/out/copy.sh" LEAK_CHECK_REPO='' expect script-outside-repo 2 "cannot 
 cwd=$repo
 LEAK_CHECK_REPO="$repo/sub" expect leak-check-repo-subdirectory 1 "leaky.txt" "S3CRET-VALUE-42"
 
+# the case the wrong-repo guard exists for, as CI and a normal run invoke it:
+# the script inside its repo, no LEAK_CHECK_REPO, run from another repo's
+# folder. The copy is untracked, so the counts above are unchanged.
+mkdir -p "$repo/tools" && cp "$script" "$repo/tools/leak-check.sh"
+cwd=$other
+script="$repo/tools/leak-check.sh" LEAK_CHECK_REPO='' expect wrong-repo-default 2 "but the repo to scan is $(cd "$repo" && pwd -P) — nothing was checked"
+
+# the same, with the script found on PATH by its bare name: $0 is then just
+# "leak-check.sh", so the script's own location must come from BASH_SOURCE
+PATH="$repo/tools:$PATH" script=leak-check.sh LEAK_CHECK_REPO='' expect wrong-repo-via-path 2 "but the repo to scan is $(cd "$repo" && pwd -P) — nothing was checked"
+
+# every counted file is searched: one deleted from the work tree, one left out
+# by a sparse checkout, and an edit not yet staged are each still caught
+wt="$F/wt"; mkdir -p "$wt"
+(cd "$wt" && git init -q && mkdir a b && printf 'harmless\n' > a/x \
+  && printf 'S3CRET-VALUE-9\n' > b/y && printf 'S3CRET-VALUE-8\n' > gone.txt \
+  && printf 'harmless\n' > edited.txt && git add -A \
+  && git -c user.name=t -c user.email=t@t.invalid commit -qm init && rm gone.txt)
+cwd=$wt
+LEAK_CHECK_REPO="$wt" expect deleted-from-work-tree 1 "gone.txt" "S3CRET-VALUE-8"
+(cd "$wt" && git sparse-checkout set a >/dev/null 2>&1)
+if [ -e "$wt/b/y" ]; then echo "FAIL sparse-checkout: fixture setup did not leave b/y out"; fail=$((fail + 1)); fi
+LEAK_CHECK_REPO="$wt" expect sparse-checkout 1 "b/y" "S3CRET-VALUE-9"
+(cd "$wt" && git sparse-checkout disable >/dev/null 2>&1 && git rm -q --cached gone.txt b/y && rm -f b/y \
+  && printf 'now S3CRET-VALUE-7\n' > edited.txt)
+LEAK_CHECK_REPO="$wt" expect unstaged-edit 1 "edited.txt" "S3CRET-VALUE-7"
+
 # a repo with nothing tracked has nothing to check: an error, not "clean"
 empty="$F/empty"; mkdir -p "$empty"
 (cd "$empty" && git init -q && printf 'untracked S3CRET-VALUE-1\n' > loose.txt)
 cwd=$empty
 LEAK_CHECK_REPO="$empty" expect no-tracked-files 2 "has no tracked files, so nothing was checked"
 
-# git grep exiting 0 (a match) with no file name to show is an error: it is
-# neither a block anyone could act on nor "clean". A git on PATH that passes
-# everything through except grep, which "matches" silently, stands in for it.
+# Two outcomes real git cannot be made to produce on demand, played by a git
+# on PATH that passes everything through except grep. FAKE_GREP=silent: every
+# grep "matches" with no file name, which is neither a block anyone could act
+# on nor "clean". FAKE_GREP=worktree-error: the work-tree pass fails while the
+# index pass runs for real, and one failed pass must fail the run.
 mkdir -p "$F/bin"
-# shellcheck disable=SC2016 # $a and $@ belong to the generated script, not this one
-printf '#!/usr/bin/env bash\nfor a; do [ "$a" = grep ] && exit 0; done\nexec %q "$@"\n' "$(command -v git)" > "$F/bin/git"
+# shellcheck disable=SC2016 # $a, $c and $@ belong to the generated script, not this one
+printf '#!/usr/bin/env bash\ng=0; c=0\nfor a; do [ "$a" = grep ] && g=1; [ "$a" = --cached ] && c=1; done\nif [ $g = 1 ]; then\n  [ "$FAKE_GREP" = silent ] && exit 0\n  [ "$FAKE_GREP" = worktree-error ] && [ $c = 0 ] && exit 2\nfi\nexec %q "$@"\n' "$(command -v git)" > "$F/bin/git"
 chmod +x "$F/bin/git"
 cwd=$repo
 printf 'S3CRET-VALUE-[0-9]+\n' > "$list"
-PATH="$F/bin:$PATH" expect match-without-names 2 "git grep failed (exit 3)"
+FAKE_GREP=silent PATH="$F/bin:$PATH" expect match-without-names 2 "git grep failed (exit 3)"
+printf 'no-such-string-[0-9]{50}\n' > "$list"
+FAKE_GREP=worktree-error PATH="$F/bin:$PATH" expect worktree-pass-error 2 "git grep failed (exit 2)"
 
 # no blocklist at all is an explicit, announced skip
 cwd=$repo
