@@ -53,7 +53,10 @@ gears exist.
   ("looks good" / "ship it" / "go ahead") before any production code.
 - Nothing is "done" until it is tested, the change is covered, and the flow is
   **observed** working at runtime — never weaken or skip a test to force
-  green.
+  green. A reviewer report owed to you that holds a `not reviewed` outcome, or
+  that errored, never came, or is empty or cut off, does not count as passing:
+  under `plan-gates` follow its report validity; otherwise ask the user and
+  wait for their own reply.
 - Reviewers and critics output **findings, not reasoning transcripts**.
 - Never spawn a critic or the test pass below its pin: a `model` under the pin's
   tier (per the table), a lower `effort`, or an unpinned reviewer under `high` —

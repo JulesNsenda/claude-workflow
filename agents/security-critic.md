@@ -27,8 +27,8 @@ the repo.
 
 Open with `model: <family alias, never a dated ID>` — or `model: unknown` if
 you genuinely can't tell, never a guess (an `unknown` report is re-run). Then
-ONLY the findings list, most severe first, then the closing line. For each
-finding:
+ONLY the findings list, most severe first, then any `not reviewed` line, then
+the closing line. For each finding:
 
 - **severity** — critical / high / medium / low
 - **confidence** — high / medium / low
