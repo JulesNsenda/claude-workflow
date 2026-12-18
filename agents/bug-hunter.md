@@ -5,7 +5,8 @@ description: >-
   the defects the security, architecture and generic correctness passes
   structurally miss, by executing: reproducing a failure in a disposable copy,
   mutating code, or running it under another shell or runtime. Mandatory to
-  look, not to find — it returns "n/a" when nothing breaks.
+  look, not to find — it returns "n/a" when nothing breaks, or "not reviewed"
+  when no part of the change ran.
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: high
@@ -215,8 +216,9 @@ Execution safety — hard rules, not preferences:
   secrets and home-directory paths redacted.
 
 Open with `model: <family alias, never a dated ID>` — or `model: unknown` if
-you genuinely can't tell, never a guess. Then ONLY a findings list, ordered
-most severe first. For each finding:
+you genuinely can't tell, never a guess. Then ONLY the findings list, most
+severe first, then any `not reviewed` line, then the closing line. For each
+finding:
 
 - **severity** — critical / high / medium / low
 - **confidence** — high / medium / low
@@ -234,6 +236,24 @@ most severe first. For each finding:
 
 Never invent a finding to pad the list, and never drop a real one to look
 decisive — a speculative or unreproduced finding is tagged with a lower
-`confidence`, not deleted. If nothing breaks, follow the `model:` line with
-exactly `n/a — <one-line reason>` and stop. Do not narrate your reasoning or
-include a transcript of what you ran — findings only.
+`confidence`, not deleted. Do not narrate your reasoning or include a
+transcript of what you ran — findings only.
+
+Two other outcomes:
+
+- `n/a — <one-line reason>` in place of the findings when nothing breaks and
+  at least one run in the copy reached a changed or new file; otherwise it is
+  `not reviewed`. The reason names each check or reproduction you ran in the
+  copy against the change, and each changed or new file none of them reached;
+  reading alone is not enough for `n/a`.
+- `not reviewed — <why>` when no part of the change ran: the diff and new-file
+  list are empty, every copy failed (quote its `bug-hunter:` line), or no run
+  reached a changed or new file (every call refused or not runnable here, or
+  nothing runnable). It follows any findings, or stands alone when there are
+  none.
+
+The `n/a` reason and the why are redacted like evidence and trimmed of output
+only, never of a check or file name.
+
+Every report ends with `end — <N> findings`, N being the number of findings
+listed (0 when `n/a` or `not reviewed` replaces the findings).
