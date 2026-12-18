@@ -12,6 +12,10 @@ Audited on 2026-12-16 against `main` at `ff8b71b`. Each row names the text it
 was read from, so a row can be re-checked when that text changes. Claims marked
 *ran* were checked by running the command, not only by reading it.
 
+Regraded on 2026-12-18 at `f778171` (on the #42 branch), after the
+instruction-level fixes for #42 landed. Only the rows those fixes touched
+changed; the rest still read as audited on 2026-12-16.
+
 **Grades.**
 
 - **Enforced:** a script exits non-zero on zero work, and a deliberately broken
@@ -37,20 +41,20 @@ from saved results); this table says where it matters most.
 | Gate | Zero work looks like | Grade | Where it is (or isn't) handled |
 |---|---|---|---|
 | Plan approval stop | Code written with no plan file, or a plan never approved | **Instructed** | A hard rule in the root `CLAUDE.md` and Phase 1 step 6 of `plan-gates`. Nothing checks it; [#35](https://github.com/JulesNsenda/claude-workflow/issues/35) proposes a hook that would. |
-| Phase 1 step 3 · plan-stage panel | A critic report that is empty, cut off or missing | **Partial** (Instructed) | Same two predefined critics as Gate 2, so the same gaps (next rows), at plan time. |
-| Gate 1 · Conformance | Plan file missing or unreadable, or an empty diff walked against it | **No** | Phase 2 step 3: the main session "walks the diff against the plan file item by item". No rule covers either side being empty, so "every item matches" can be said of zero items. |
-| `security-critic`, `architecture-critic` (both stages) | A report that is empty or cut off; an `n/a` given without reading the diff; an empty diff | **Partial** (Instructed) | Their agent files require a `model:` line, then findings or exactly `n/a — <reason>`, so a silent pass needs a written reason. Not covered: an empty or truncated report is not named as a failed review, and these two have no empty-brief guard, unlike `bug-hunter`. |
-| Task-fit and project-aware critics (both stages) | Any of the above | **No** | `general-purpose` agents with a schema written per run (Phase 1 step 3). The schema must carry `model`, `severity` and `confidence`, but no `n/a`, empty-report or empty-brief rule applies to them. |
-| Gate 2 · `bug-hunter` | An empty brief; nothing executed | **Partial** (Instructed) | Phase 2 step 4: "If both the diff and the list are empty, stop … an empty brief must not come back as a clean `n/a`." Each finding needs `evidence` (`reproduced` plus the command, or `not runnable here` plus why). Not covered: an `n/a — <reason>` carries no evidence, so it cannot show that anything ran; neither can a report where every finding is `not runnable here`. |
-| Gate 2 · `/code-review`, `/security-review` (built-in) | An empty diff, or a review that did not run | **No** | Findings with no severity count as `high` (Phase 1 step 4), but nothing says what an empty result from these means. Their behaviour on an empty diff was not checked for this audit. |
-| Gate 2 · triage | A critic's report missing from the set | **Partial** (Instructed) | Each `model:` line is cross-checked against the agent's pin, and a fallback model means a re-run (Phase 2 step 4). A report that never arrived is not named as a failure. |
-| Gate 3 · Test pass | The runner exits 0 having run zero tests; an empty change surface reported as covered | **Partial** (Instructed) | Not finding the runner is covered: the `test` skill says "ask — don't silently skip testing", `test-runner` says "say so — don't silently skip". Zero tests run is not: the `test` skill asks for "suite result (counts, duration)", but `test-runner` asks only for a "suite result", and neither says a count of zero is a failure. Runners differ: `go test` exits 0 on "no test files"; pytest exits 5 on no tests collected. |
+| Phase 1 step 3 · plan-stage panel | A critic report that is empty, cut off or missing | **Instructed** | Phase 1 step 4, *Report validity*: a panel report needs a `model:` line at the frontier tier, then findings, `n/a — <reason>` or `not reviewed — <why>`, then an `end —` line whose count matches. Anything else is re-run once, then the user is asked to waive or abort; any `not reviewed` stops for that question straight away. |
+| Gate 1 · Conformance | Plan file missing or unreadable, or an empty diff walked against it | **Instructed** | Phase 2 step 3 first builds *the change* (the diff against `HEAD` plus the untracked new-file list, plan files excluded, with a no-commits case) and stops to ask the user, before any review, if the plan file is missing or unreadable, has no checklist items for the plan-item, or the change is empty. |
+| `security-critic`, `architecture-critic` (both stages) | A report that is empty or cut off; an `n/a` given without reading the change; an empty change | **Instructed** | Their agent files give three outcomes: findings, `n/a — <reason>` (the reason names what was read), or `not reviewed — <why>` when the change is empty, at plan stage the brief has no plan text, a tool was refused or a file was unreadable, after any findings when only part was reviewed. Every report ends `end — <N> findings`. *Report validity* treats an empty or cut-off report as invalid. Still self-reported: nothing proves the files named in an `n/a` were read. |
+| Task-fit and project-aware critics (both stages) | Any of the above | **Instructed** | *Report validity* covers every report from the panel and Gate 2, and a task-fit brief must copy the critics' `n/a` reason rule and `not reviewed` conditions (Phase 1 step 4). Every `Agent`-spawned reviewer's brief carries the whole change (Gate 2), so an empty brief stops at Gate 1 instead of coming back clean. |
+| Gate 2 · `bug-hunter` | An empty brief; nothing executed | **Instructed** | Its agent file: `n/a` only when at least one run in its copy reached a changed or new file, and the reason names each check it ran and each changed or new file none of them reached; reading alone is not enough. When nothing ran (an empty change, every copy failed, every call refused or nothing runnable) it reports `not reviewed`, which stops for a waiver. Limits (not zero-work passes): there is no count of what ran (an `executed:` field was tried and shelved: every prose definition of it drew new edge cases). A deletion-only change, or a project where nothing is runnable, stops for a waiver every time. |
+| Gate 2 · `/code-review`, `/security-review` (built-in) | An empty diff, or a review that did not run | **Partial** (Instructed) | *Report validity*: a missing result, an error, or "nothing to review" on a non-empty change is invalid (re-run once, then ask), except "nothing to review" when the diff is empty but there are new files. Not covered: they take no brief and see only their own target, so new untracked files are never reviewed by them; Gate 2 only records that. |
+| Gate 2 · triage | A critic's report missing from the set | **Instructed** | A report that never arrived has no `model:` line, so *Report validity* makes it invalid: re-run once, then ask. The root `CLAUDE.md` hard rule says the same in every gear: a reviewer report that errored, never came, or is empty or cut off does not count as passing. A model fallback is caught only as a below-tier `model:` line, and the text no longer says to run `/model` before the re-run. |
+| Gate 3 · Test pass | The runner exits 0 having run zero tests; an empty change surface reported as covered | **Partial** (Instructed) | The change surface is now the change Gate 1 builds, new files included, and an empty change stops at Gate 1. Not finding the runner is still covered ("ask — don't silently skip"). Zero tests run is still not: rules defining what counts as a test run were tried for #42 and shelved, because each definition drew new runner-specific edge cases. A `test-runner` report that errored or came back empty has no validity rule of its own under `plan-gates`; only the "Nothing is done until it is tested" hard rule covers it. Runners differ: `go test` exits 0 on "no test files"; pytest exits 5 on no tests collected. |
 | Gate 3 · Regression test | A regression test that passes on the old code too | **Instructed** | The `test` skill, step 4: a regression test "must fail on the old code and pass on the new". No evidence of the failing run is required; [#37](https://github.com/JulesNsenda/claude-workflow/issues/37) asks for it. |
 | Gate 4 · Runtime verification | "Verified" without observing anything | **Instructed** | Phase 2 step 6: "observe actual behavior"; the root `CLAUDE.md`: the flow is "observed" working at runtime. No evidence is required. |
 | Gates 3+4 overlap fingerprint | An empty file list hashed as "unchanged" | **Instructed** | The command in Phase 2 step 6 prints `fingerprint failed` on an error or an empty file list, but exits 0 (*ran*: in an empty repo and outside one), and no fixture asserts it. The rule that the sentinel counts as a failed overlap is an instruction. |
 | Gate 5 · Simplify | Nothing to simplify | **Not applicable** | A change that needs no cleanup is a legitimate result, not zero work. |
 | Run-stats close (Phase 2 step 11) | Closing a run the parser never counted | **Instructed** | The close is done only when the output says `Ratios over 1 complete run(s).`, nothing follows the `dropped without individual reasons` line, and stderr is empty. That is a condition the model reads, not an exit status, and Phase 1 step 5 skips the close check outright when the clone link doesn't resolve. `run-stats.sh` itself exits 0 on an empty directory or a file with no block (*ran*); it is a report, not a gate. |
-| Light gear | One critic's report empty or missing; tests or runtime unverified | **Partial** (Instructed) | The root `CLAUDE.md` light clause: one reviewer, then verify, test and a quick runtime check. It has no plan file, no `bug-hunter` (so not even its empty-brief guard) and no parser close, and with one reviewer there is no second report to show the first is missing. |
+| Light gear | One critic's report empty or missing; tests or runtime unverified | **Partial** (Instructed) | The root `CLAUDE.md` hard rule now covers the reviewer: a report that holds a `not reviewed` outcome, errored, never came, or is empty or cut off does not count as passing, and outside `plan-gates` the session asks the user and waits for their own reply. Still missing: no plan file, no `bug-hunter`, no parser close, and the light-gear critic finds the change itself with `git diff`, which misses new untracked files. |
 
 ## The scripts, installers and CI checks
 
@@ -76,38 +80,40 @@ are listed here so the choice is visible and can be revisited.
 
 ## What this means for #42
 
-The gaps sit almost entirely in the model-run gates, plus the leak guard's
+The gaps sat almost entirely in the model-run gates, plus the leak guard's
 deliberate skips and the installers' report-only lines. #42's acceptance
-criteria, read against the table:
+criteria, read against the table as regraded:
 
-- **"Test gate fails when 0 tests ran"**: first require `test-runner` to report
-  how many tests ran (today only the `test` skill asks for counts), then add
-  the rule to both: zero tests run is a failure, and an empty change surface
-  needs a reason. Enforcing it needs #36.
-- **"Review gate fails when critic output is empty or timed out"**: a rule in
-  `plan-gates` (a missing, empty or `model:`-less report is a failed review and
-  is re-run), applied at both stages and to task-fit critics too, plus the
-  empty-brief guard `bug-hunter` already has, extended to the predefined
-  critics.
-- **"Plan-conformance fails when plan file is missing/unparseable"**: a rule in
-  Gate 1. #35's hook would enforce that a plan exists; enforcing the
-  conformance walk itself is #36's job.
-- **"bug-hunter fails when it did not execute"**: a bounded field on an `n/a`,
-  such as `executed: <N> reproductions`, not a list of commands: the agent file
-  and the hard rules forbid transcripts. That is a schema change to
-  `bug-hunter`, and it should cover a report where every finding is
-  `not runnable here`.
+- **"Review gate fails when critic output is empty or timed out"**: done at the
+  instruction level. *Report validity* in `plan-gates` covers every report
+  from the plan-stage panel and Gate 2, task-fit critics included, and the
+  root `CLAUDE.md` hard rule covers every gear. The built-in `/code-review`
+  and `/security-review` are held to a looser shape (Partial in the table).
+- **"Plan-conformance fails when plan file is missing/unparseable"**: done at
+  the instruction level, in Gate 1, together with the empty-change stop. #35's
+  hook would enforce that a plan exists; enforcing the walk itself is #36's job.
+- **"bug-hunter fails when it did not execute"**: done as an outcome, not a
+  count. `n/a` needs a run that reached a changed or new file, and nothing run is
+  `not reviewed`. The `executed: <N>` count was tried and shelved.
+- **"Test gate fails when 0 tests ran"**: still open. Defining a test count, or
+  "passing", in prose for every runner did not converge under review; the
+  workable route is the runner's own exit status and summary, enforced by #36.
 - **"Each gate emits a count of work actually done"** (#42's proposed change):
-  today only `leak-check.sh` prints its counts on every run, and the test skill
-  asks for test counts. The other scripts refuse zero but don't print what
-  they covered.
+  still only `leak-check.sh` prints its counts on every run, and the `test`
+  skill asks for test counts. The reviewer reports at the plan-stage panel and
+  Gate 2 now name what they did instead (`n/a — <reason>`, `not reviewed —
+  <why>`) and close with `end — <N> findings`; the test pass and the built-in
+  reviews do not.
 - **Fixtures per zero-work case**: done for the scripts, except the skips
   listed above. Commands embedded in skills, such as the overlap fingerprint,
-  can be fixture-tested now the way `bug-hunter-recipe.sh` tests the block in
+  can be fixture-tested the way `bug-hunter-recipe.sh` tests the block in
   `bug-hunter`'s agent file. The rest of the model-run gates need the saved
   results #36 proposes or the eval cases in
   [#40](https://github.com/JulesNsenda/claude-workflow/issues/40).
 
-So the instruction-level fixes are small and can land on their own. The
-enforced versions wait on the decision about hooks and saved results (#35,
-#36).
+Open after the instruction-level fixes, besides the test-count criterion
+above and the open questions in the scripts table: a validity rule for the
+`test-runner` report; the light-gear critic and the built-in reviews missing
+new untracked files; a deletion-only or non-runnable change always stopping
+for a waiver; and model-fallback detection. The enforced versions of all of
+this wait on the decision about hooks and saved results (#35, #36).

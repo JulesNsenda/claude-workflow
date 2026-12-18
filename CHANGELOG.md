@@ -17,6 +17,49 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
+Minor: rules and report fields added for #42; nothing renamed, one `plan-gates`
+step replaced (see Removed).
+
+### Changed
+
+- **A check that did no work no longer counts as a pass** (#42, instruction
+  level).
+  - `security-critic`, `architecture-critic` and `bug-hunter` close every
+    report with `end — <N> findings` and have three outcomes: findings,
+    `n/a — <reason>`, or `not reviewed — <why>`; each agent file lists its own
+    conditions. A `bug-hunter` `n/a` needs a run that reached a changed or new
+    file; reading alone is not enough.
+  - `plan-gates` gains *Report validity* (Phase 1 step 4) for the plan-stage
+    panel and Gate 2: a report needs a `model:` line at the frontier tier (or
+    the tier the user lowered that reviewer to), at least one outcome and a
+    matching `end —` line. Anything else is re-run once, then the user is
+    asked to waive or abort; any `not reviewed` asks at once. `/code-review`
+    and `/security-review` with a missing result, an error, or "nothing to
+    review" on a non-empty change count as invalid too.
+  - `plan-gates` Gate 1 defines *the change* (the diff against `HEAD` plus new
+    untracked files, plan files excluded), rebuilt and handed verbatim to every
+    `Agent`-spawned reviewer and to the test pass; the built-in reviews take no
+    brief, and Gate 2 records that they did not see new files. Gate 1 stops
+    before review when the plan file is missing or unreadable, has no checklist
+    items for the plan-item, or the change is empty. `test-runner` and the
+    `test` skill map their change surface from it, falling back to `git diff`.
+  - The root `CLAUDE.md` hard rule "Nothing is done until it is tested" now
+    says, in every gear, that a reviewer report holding a `not reviewed`
+    outcome, or one that errored, never came, or is empty or cut off, does
+    not count as passing.
+  - Run stats: `agents_spawned` now includes report-validity re-runs, so it is
+    not comparable with earlier runs; a report-validity re-run or stop is not
+    a fix loop and is not listed in `gates_failed`.
+  - `guide/gate-audit.md` is regraded against what landed.
+
+### Removed
+
+- **`plan-gates` Gate 2 no longer cross-checks each `model:` line against the
+  agent's own pin, or runs `/model` before re-running a critic that came back
+  on a fallback model.** *Report validity*'s frontier-tier check replaces it;
+  a fallback below the frontier tier now shows as an invalid report, and the
+  waiver question says so.
+
 ### Fixed
 
 - **`scripts/leak-check.sh` says what it covered, and no longer passes having
