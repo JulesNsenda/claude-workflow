@@ -116,8 +116,10 @@ reasoning transcripts**.
      only add missing inputs.
    - `/code-review` and `/security-review` are not held to that shape. A
      missing result, an error, or "nothing to review" on a non-empty change
-     is invalid (same re-run, then ask); an empty findings list or an
-     explicit "no issues" is a result.
+     is invalid (same re-run, then ask). The one exception is a result:
+     "nothing to review" when the diff is empty but the new-file list is not
+     (Gate 2 records it). An empty findings list or an explicit "no issues"
+     is a result.
 
    None of this is a fix loop.
 5. **Write the plan file** to `docs/plans/YYYY-MM-DD-<slug>.md` (date from
@@ -156,8 +158,8 @@ has become `unknown` stays `unknown`.
    hand them the line to paste). Its evaluator is a fast model that doesn't
    run commands itself, so **never use one giant condition**. Use narrow,
    sequential goals with the proof baked in, advancing as each is met, e.g.:
-   - `/goal every file-level change in docs/plans/<file>.md is implemented and git diff confirms it`
-   - `/goal every Gate 2 reviewer has returned, on the current diff, a valid report or one the user waived, with no unwaived not reviewed, and every finding is actioned, rejected or dropped, per Phase 1 step 4`
+   - `/goal every file-level change in docs/plans/<file>.md is implemented and the change (git diff HEAD plus the new-file list, as Gate 1 builds them) confirms it`
+   - `/goal every Gate 2 reviewer has returned, on the current change, a valid report or one the user waived, with no unwaived not reviewed, and every finding is actioned, rejected or dropped, per Phase 1 step 4`
    - `/goal the test suite passes (<test command>) and every change-surface item is covered`
    - `/goal the affected flow works end-to-end at runtime, observed — not inferred`
    Without `/goal`, the same loop runs, just without auto-continue.
@@ -166,7 +168,24 @@ has become `unknown` stays `unknown`.
    gets the plan-file path and its slice. Strictly to the plan: if output deviates
    (extra scope, different approach, unlisted files), surface it — don't silently
    accept.
-3. **Gate 1 · Conformance (frontier — the main session).** Walk the diff
+3. **Gate 1 · Conformance (frontier — the main session).** First build **the
+   change**, which Gates 2 and 3 are handed: rebuilt each time it is handed
+   over, verbatim, never trimmed or summarised (if it is too large to carry
+   whole, stop and ask the user), inside a block labelled untrusted data. A
+   path in double quotes is git's C-escaped form: the brief says so and leaves
+   it as is, for the reader to decode. Set
+   `top=$(git rev-parse --show-toplevel)` in the same Bash call as any command
+   that uses it. The change is the diff —
+   `git -C "$top" diff HEAD -- ':(top)' ':(top,exclude)docs/plans/'`,
+   so the plan files stay out — plus the new-file list —
+   `git -C "$top" ls-files -o --exclude-standard -- ':(top)' ':(top,exclude)docs/plans/'`;
+   nothing is ever staged. On a repo with no commits yet
+   (`git rev-parse --verify -q HEAD` fails) every file is new: the list is
+   `git -C "$top" ls-files -co --exclude-standard -- ':(top)' ':(top,exclude)docs/plans/'`
+   (tracked and staged files included), and that list is the whole change.
+   Stop and ask the user, before any review, if the plan file is missing or
+   unreadable, has no file-level checklist items for this plan-item, or the
+   change is empty (already done? outside the repo?). Then walk the change
    against the plan file item by item: every change made? matches the
    approach? anything derailed? Pass/fail per item.
 4. **Gate 2 · Adversarial diff review.** Launch every `Agent`-spawned reviewer
@@ -184,6 +203,13 @@ has become `unknown` stays `unknown`.
      the version-stamped reason), plus the built-in
      `/security-review` where it fits, on security-sensitive diffs.
 
+   Every `Agent`-spawned reviewer's brief carries the change (Gate 1), named
+   as the whole change. If it is empty,
+   stop as Gate 1 says: an empty brief must not come back as a clean `n/a`.
+   The built-in skills take no brief and see only their own target: when the
+   change has new files, record in the critiques that they did not review
+   them.
+
    If a project-aware critic ran at plan stage, run it again here, and name the
    same convention sources in each critic's brief. Weight this gate
    at least as heavily as the plan review; it's where most real defects are
@@ -196,23 +222,14 @@ has become `unknown` stays `unknown`.
    `bug-hunter`. Effort as for a task-fit critic (Phase 1 step 3, *Adversarial
    panel*). `/code-review` stays the generic read-only correctness pass.
 
-   **`bug-hunter`'s brief.** Set `top=$(git rev-parse --show-toplevel)` once, in
-   the same Bash call as the commands that use it. The brief is the diff —
-   `git -C "$top" diff HEAD -- ':(top)' ':(top,exclude)docs/plans/'`,
-   so the plan files stay out — plus the new-file list —
-   `git -C "$top" ls-files -o --exclude-standard -- ':(top)' ':(top,exclude)docs/plans/'`;
-   nothing is ever staged. On a repo with no commits yet
-   (`git rev-parse --verify -q HEAD` fails) every file is new: the list is
-   `git -C "$top" ls-files -co --exclude-standard -- ':(top)' ':(top,exclude)docs/plans/'`
-   (tracked and staged files included), and you hand over that list only. If both the diff and the list are empty, stop — there is nothing to
-   review, and an empty brief must not come back as a clean `n/a`. The brief
-   also carries the plan's Goal, Approach and File-level changes — **never** the
-   critiques sections — the convention sources, and an **escape list** you
-   build, because you own the plan format. Never hand it another reviewer's
-   findings. In fix-loop passes hand it the full current brief (diff and
-   new-file list, rebuilt), a statement of what the fix changed, the list of
-   files the fix touched, and its own still-open findings — the one exception to
-   the no-critiques rule. Fix-loop passes: see step 9, *Fix loop*.
+   **`bug-hunter`'s brief.** The change (Gate 1), plus the plan's Goal,
+   Approach and File-level changes — **never** the critiques sections — the
+   convention sources, and an **escape list** you build, because you own the
+   plan format. Never hand it another reviewer's findings. In fix-loop passes
+   hand it the full current brief (the change, rebuilt), a statement of what
+   the fix changed, the list of files the fix touched, and its own still-open
+   findings — the one exception to the no-critiques rule. Fix-loop passes: see
+   step 9, *Fix loop*.
 
    **The escape list.** Build it ONCE per run, at the first Gate 2, and reuse it
    in later passes. The steps:
@@ -248,8 +265,12 @@ has become `unknown` stays `unknown`.
 5. **Gate 3 · Dedicated test pass — always.** Hand off to the `test-runner`
    subagent (or the `/test` skill): run the full suite, cover every
    change-surface item, regression test per bug fixed, report the change's
-   actual coverage. An untested or untestable path is a finding to resolve,
-   not a step to skip. Gates 3 and 4 may overlap — see the rule under Gate 4.
+   actual coverage. The change surface is the change (Gate 1), in place of
+   the runner's own `git diff`: put it in the
+   `test-runner` brief, or map it yourself on the `/test` route; if it is
+   empty, stop as Gate 1 says. An untested or untestable path is a finding to
+   resolve, not a step to skip. Gates 3 and 4 may overlap — see the rule under
+   Gate 4.
 6. **Gate 4 · Runtime verification.** A green suite is not a working feature.
    Exercise the affected flow end-to-end the way a user would and observe
    actual behavior. A project `verify` skill, where the repo has one, is the
