@@ -37,7 +37,8 @@ reported, not hidden — but don't let it mask regressions from the change.
 
 ## 3. Map the change surface
 
-From `git diff` (vs the base branch or the pre-change state), list every new or
+From the change you were given, new files included, or else from `git diff`
+(vs the base branch or the pre-change state), list every new or
 modified: function/method, conditional branch, error path, boundary, and public
 interface. That list is your coverage target — not the whole codebase, but *all*
 of the change.

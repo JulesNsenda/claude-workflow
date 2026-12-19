@@ -33,7 +33,8 @@ style.
    silently skip.
 2. **Run the full suite first** for a baseline. Report pre-existing failures
    verbatim; don't let them mask regressions.
-3. **Map the change surface** from `git diff`: every new/modified function,
+3. **Map the change surface** from the change in your brief, new files
+   included, or from `git diff` when the brief has none: every new/modified function,
    branch, error path, boundary, and public interface. That list is the
    coverage target.
 4. **Cover every item**: happy path, edge cases, error handling, and a
