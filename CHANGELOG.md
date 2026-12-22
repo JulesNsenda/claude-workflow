@@ -138,6 +138,22 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   2) instead of stopping on a bash error with exit 1, the BLOCKED code (an
   empty `HOME` used to skip); and an interrupted run (Ctrl-C, a cancelled CI
   job) exits 2 saying nothing was checked, and removes its temp files.
+- **`scripts/leak-check.sh` reads names and symlink targets, and never prints a
+  matching name.** `git grep` reads file content only, so a secret in a tracked
+  file's name, or in a symlink's target (its blob, which `git grep` skips),
+  passed as clean. Both are now matched, from every index the guard reads; a
+  link's work-tree target too, and a path whose type changed in the work tree (a
+  file swapped for a link or back), and a link checked out as a plain file under
+  `core.symlinks=false` (Git for Windows' default), since `git commit -a`
+  carries them. A name is matched whole and by each path component, so an
+  anchored pattern (`^...$`) matches a name in a subdirectory. A matching name
+  is now withheld from every list, including the content list (checked raw, not
+  in git's quoted form): a file whose name and content both matched used to be
+  printed by name, secret included, in the BLOCKED output (and so in a public CI
+  log). A listed path holding a control character is printed in `%q` form, so it
+  cannot start a line of its own. Known limits, unchanged: content stored as
+  UTF-16 is not matched, and case-insensitive matching of non-ASCII letters
+  follows the caller's locale (under a C locale `ä` does not match `Ä`).
 
 ## [2.4.0] - 2026-12-10
 

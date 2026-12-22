@@ -67,6 +67,16 @@
 #   (msg) the blocklist pipeline's status not checked. The EXIT trap's disarm of
 #   the signal trap has no mutant: a signal inside the EXIT path is a race no
 #   fixture can hit reliably.
+#   M68 (verdict) matching names not counted; M69 (verdict) no symlink-target
+#   loop; M70 (verdict) the work-tree target not read; M71 (verdict) no
+#   names/links pass over the caller's index; M72 (msg) a names/links failure
+#   ignored; M73 (leak) a link whose own name matches printed by name; M74
+#   (leak) the content list not filtered by name; M75 (verdict) names not split
+#   into components for the count; M76 (leak) a link name matched as a whole
+#   path only; M77 (verdict) no type-change pass; M78 (leak) a link path with a
+#   control character printed raw; M79 (leak) the content list's names checked
+#   in git's quoted form; M80 (verdict) a link checked out as a plain file
+#   (core.symlinks=false) not read
 #   M28 relative common dir not resolved from the directory git ran in
 #   M29 a hit beside a non-warning stderr line becomes an error
 # Retired, with the code they mutated: M8 (the cwd-git-dir vs top check) and M34
@@ -1126,6 +1136,99 @@ elif ! grep -qF "interrupted, so nothing was checked" "$F/sig.out"; then echo "F
 elif [ -n "$(find "$F/tmpd" -type f)" ]; then echo "FAIL interrupted-cleans-up: temp files left: $(find "$F/tmpd" -type f)"; fail=$((fail + 1))
 else echo "ok   interrupted-cleans-up"; pass=$((pass + 1)); fi
 
+# --- names and symlink targets: what git grep never reads ---
+# A repo of its own, so the counts above are unchanged; LEAK_CHECK_REPO names it.
+nm="$F/nm"; mkdir -p "$nm"
+git -C "$nm" init -q
+echo clean > "$nm/ok.txt"
+ln -s ok.txt "$nm/tidy-link"
+git -C "$nm" add -A
+at "$nm"
+# [names-clean — regression: holds on 5133d93; mutants that fail it: none]
+LEAK_CHECK_REPO="$nm" expect names-clean 0 "leak-check: clean (2 files, 1 patterns)"
+# A secret in a tracked file's name: counted, the name never printed.
+touch "$nm/S3CRET-VALUE-77.txt"; git -C "$nm" add S3CRET-VALUE-77.txt
+# [name-match-blocked — new: fails on 5133d93 (clean); mutants that fail it: M68]
+LEAK_CHECK_REPO="$nm" expect name-match-blocked 1 "BLOCKED: tracked file name(s) match (names not shown" "S3CRET-VALUE-77"
+git -C "$nm" rm -q --cached S3CRET-VALUE-77.txt; rm "$nm/S3CRET-VALUE-77.txt"
+# A secret in a staged symlink's target: the link is named, the target not.
+ln -s S3CRET-VALUE-78 "$nm/key-link"; git -C "$nm" add key-link
+# [symlink-target-index — new: fails on 5133d93 (clean); mutants that fail it: M69]
+LEAK_CHECK_REPO="$nm" exact=1 expect symlink-target-index 1 "key-link" "S3CRET-VALUE-78"
+# A link whose own name matches too is counted as a name, never printed.
+ln -s S3CRET-VALUE-79 "$nm/S3CRET-VALUE-80"; git -C "$nm" add S3CRET-VALUE-80
+# [symlink-named-secret-not-printed — new: fails on 5133d93 (clean); mutants that fail it: M73]
+LEAK_CHECK_REPO="$nm" expect symlink-named-secret-not-printed 1 "BLOCKED: tracked file name(s) match" "S3CRET-VALUE-80"
+git -C "$nm" rm -q --cached key-link S3CRET-VALUE-80; rm "$nm/key-link" "$nm/S3CRET-VALUE-80"
+# A tracked link retargeted in the work tree, not staged: `commit -a` carries it.
+rm "$nm/tidy-link"; ln -s S3CRET-VALUE-81 "$nm/tidy-link"
+# [symlink-target-work-tree — new: fails on 5133d93 (clean); mutants that fail it: M69, M70]
+LEAK_CHECK_REPO="$nm" exact=1 expect symlink-target-work-tree 1 "tidy-link" "S3CRET-VALUE-81"
+rm "$nm/tidy-link"; ln -s ok.txt "$nm/tidy-link"
+# A link only in the caller's index (a hook's): read from that index.
+blob=$(printf 'S3CRET-VALUE-82' | git -C "$nm" hash-object -w --stdin)
+cp "$nm/.git/index" "$F/nm-index"
+GIT_INDEX_FILE="$F/nm-index" git -C "$nm" update-index --add --cacheinfo "120000,$blob,hook-link"
+# [symlink-target-caller-index — new: fails on 5133d93 (clean); mutants that fail it: M69, M71]
+GIT_INDEX_FILE="$F/nm-index" LEAK_CHECK_REPO="$nm" exact=1 expect symlink-target-caller-index 1 "hook-link" "S3CRET-VALUE-82"
+# A name and its content both matching: the content list must not print it.
+mkdir -p "$nm/dir-S3CRET-VALUE-83"; echo S3CRET-VALUE-83 > "$nm/dir-S3CRET-VALUE-83/f.txt"
+git -C "$nm" add dir-S3CRET-VALUE-83
+# [name-and-content-match-not-printed — new: fails on 5133d93 (prints the path); mutants that fail it: M74]
+LEAK_CHECK_REPO="$nm" expect name-and-content-match-not-printed 1 "BLOCKED: tracked file name(s) match" "S3CRET-VALUE-83"
+git -C "$nm" rm -rq --cached dir-S3CRET-VALUE-83; rm -r "$nm/dir-S3CRET-VALUE-83"
+# Anchored patterns match a name by its components, not only the whole path.
+mkdir -p "$nm/d"; touch "$nm/d/S3CRET-VALUE-84"; git -C "$nm" add d
+printf '^S3CRET-VALUE-84$\n' > "$list"
+# [anchored-name-in-subdirectory — new: fails on 5133d93 (clean); mutants that fail it: M68, M75]
+LEAK_CHECK_REPO="$nm" expect anchored-name-in-subdirectory 1 "BLOCKED: tracked file name(s) match" "S3CRET-VALUE-84"
+git -C "$nm" rm -rq --cached d; rm -r "$nm/d"
+mkdir -p "$nm/d"; ln -s TARGET-86 "$nm/d/S3CRET-VALUE-85"; git -C "$nm" add d
+printf '^S3CRET-VALUE-85$\nTARGET-86\n' > "$list"
+# [anchored-link-name-not-printed — new: fails on 5133d93 (clean); mutants that fail it: M73, M76]
+LEAK_CHECK_REPO="$nm" expect anchored-link-name-not-printed 1 "BLOCKED: tracked file name(s) match" "S3CRET-VALUE-85"
+git -C "$nm" rm -rq --cached d; rm -r "$nm/d"
+at "$nm"
+# A type change in the work tree, either way, as `git commit -a` would carry it.
+echo clean2 > "$nm/ok2.txt"; git -C "$nm" add ok2.txt
+rm "$nm/ok2.txt"; ln -s S3CRET-VALUE-87 "$nm/ok2.txt"
+# [type-change-file-to-link — new: fails on 5133d93 (clean); mutants that fail it: M77]
+LEAK_CHECK_REPO="$nm" exact=1 expect type-change-file-to-link 1 "ok2.txt" "S3CRET-VALUE-87"
+rm "$nm/ok2.txt"; echo clean2 > "$nm/ok2.txt"
+rm "$nm/tidy-link"; echo S3CRET-VALUE-88 > "$nm/tidy-link"
+# [type-change-link-to-file — new: fails on 5133d93 (clean); mutants that fail it: none (read twice: by the type-change pass and by the plain-file branch, so M77 and M80 each leave the other)]
+LEAK_CHECK_REPO="$nm" exact=1 expect type-change-link-to-file 1 "tidy-link" "S3CRET-VALUE-88"
+rm "$nm/tidy-link"; ln -s ok.txt "$nm/tidy-link"
+# A link path holding a newline is printed quoted, never as a line of its own.
+ln -s S3CRET-VALUE-89 "$nm/nl"$'\n'"::warning::x"; git -C "$nm" add -A
+# [link-path-control-chars-quoted — new: fails on 5133d93 (clean); mutants that fail it: M69, M78]
+LEAK_CHECK_REPO="$nm" expect link-path-control-chars-quoted 1 "BLOCKED symlink target in:" $'\n::warning::x'
+git -C "$nm" rm -q --cached "nl"$'\n'"::warning::x"; rm "$nm/nl"$'\n'"::warning::x"
+# A content hit whose path git quotes (it holds a quote): the name is checked
+# raw, not in git's quoted form, so an anchored pattern still withholds it.
+mkdir -p "$nm/S3CRET-VALUE-90"; echo S3CRET-VALUE-91 > "$nm/S3CRET-VALUE-90/a\"b.txt"
+git -C "$nm" add S3CRET-VALUE-90
+printf '^S3CRET-VALUE-90$\nS3CRET-VALUE-91\n' > "$list"
+# [quoted-name-in-content-list-not-printed — new: fails on 5133d93 (prints the path); mutants that fail it: M74, M76, M79]
+LEAK_CHECK_REPO="$nm" expect quoted-name-in-content-list-not-printed 1 "BLOCKED: tracked file name(s) match" "S3CRET-VALUE-90"
+git -C "$nm" rm -rq --cached S3CRET-VALUE-90; rm -r "$nm/S3CRET-VALUE-90"
+at "$nm"
+# core.symlinks=false (Git for Windows): a link checked out as a plain file
+# holding its target; editing it changes what `git commit -a` commits.
+git -C "$nm" config core.symlinks false
+rm "$nm/tidy-link"; printf 'S3CRET-VALUE-92' > "$nm/tidy-link"
+# [symlinks-false-link-file-edited — new: fails on 5133d93 (clean); mutants that fail it: M69, M80]
+LEAK_CHECK_REPO="$nm" exact=1 expect symlinks-false-link-file-edited 1 "tidy-link" "S3CRET-VALUE-92"
+git -C "$nm" config --unset core.symlinks
+rm "$nm/tidy-link"; ln -s ok.txt "$nm/tidy-link"
+# The names cannot be listed: refused, never read as no names.
+mkdir -p "$F/nogit"
+# shellcheck disable=SC2016 # $@ and $a belong to the fake git
+printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -s ] && exit 1; done\nexec %s "$@"\n' "$(command -v git)" > "$F/nogit/git"
+chmod +x "$F/nogit/git"
+# [names-unreadable-refused — new: fails on 5133d93 (clean); mutants that fail it: M72]
+PATH="$F/nogit:$PATH" LEAK_CHECK_REPO="$nm" expect names-unreadable-refused 2 "could not read the tracked file names, symlink targets or type changes" "S3CRET-VALUE-42"
+
 # no blocklist at all is an explicit, announced skip
 at "$repo"
 list="$F/absent.txt"
@@ -1133,7 +1236,7 @@ expect no-blocklist 0 "no blocklist at"
 
 # mktemp failing (a full or read-only TMPDIR) is a refusal, never a clean: a
 # fake mktemp on PATH fails on its Nth call (1: the blocklist copy, 2: the
-# stderr capture) and runs the real one otherwise.
+# stderr capture, 3: the names list) and runs the real one otherwise.
 mkdir -p "$F/mkt"
 cat > "$F/mkt/mktemp" <<MKT
 #!/bin/sh
@@ -1143,11 +1246,12 @@ echo "\$n" > "$F/mkt/count"
 exec $(command -v mktemp) "\$@"
 MKT
 chmod +x "$F/mkt/mktemp"
-for n in 1 2; do
+for n in 1 2 3; do
   at "$repo"
   rm -f "$F/mkt/count"
   # [mktemp-failure-call-1 — regression: holds on 883f6bd; mutants that fail it: M55]
   # [mktemp-failure-call-2 — new: fails on 883f6bd (one mktemp call only); mutants that fail it: M55]
+  # [mktemp-failure-call-3 — new: fails on 5133d93 (two mktemp calls only); mutants that fail it: M55]
   FAKE_MKTEMP_FAIL=$n PATH="$F/mkt:$PATH" expect "mktemp-failure-call-$n" 2 "leak-check: mktemp failed" "$secret"
 done
 

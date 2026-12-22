@@ -63,10 +63,12 @@ fi
 pats=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
 trap 'rm -f "$pats"' EXIT
 err=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
+trap 'rm -f "$pats" "$err"' EXIT
+lst=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
 # The EXIT trap disarms the signal trap first: a signal after the verdict must
 # neither turn a printed BLOCKED or clean into exit 2 nor cut the cleanup short
 # (the copy in $pats is the private blocklist).
-trap 'trap "" INT TERM HUP; rm -f "$pats" "$err"' EXIT
+trap 'trap "" INT TERM HUP; rm -f "$pats" "$err" "$lst"' EXIT
 # Interrupted (Ctrl-C, a CI cancel), the run checked nothing: say so, and leave
 # through the EXIT trap so the temp files go too.
 trap 'echo "leak-check: interrupted, so nothing was checked — not a clean result." >&2; exit 2' INT TERM HUP
@@ -384,8 +386,9 @@ if ! [[ "$cwd_common" -ef "$want_common" ]] \
 fi
 # One spelling of the git command and of the grep arguments for the count and
 # all three passes, so they cannot drift apart (see the passes below for why
-# each part is there).
-g=(git -c core.fsmonitor=false)
+# each part is there; core.quotepath=false keeps a non-ASCII name raw in git's
+# list, so the name check below sees the letters a pattern names, not octal).
+g=(git -c core.fsmonitor=false -c core.quotepath=false)
 ga=(--full-name -liE -f "$pats" -- ':(top)')
 if ! nfiles=$("${g[@]}" ls-files -z -- ':(top)' | tr -cd '\0' | wc -c | tr -d ' '); then
   echo "leak-check: cannot list the tracked files of $cwd_top, so nothing was checked — not a clean result." >&2
@@ -441,10 +444,148 @@ if [[ $rc -eq 0 && -z "$files" ]]; then
   exit 2
 fi
 
+# Names and symlink targets. git grep reads file content only: a secret in a
+# tracked file's NAME, or in a symlink's TARGET (the link's blob, which git grep
+# skips in the index and the work tree alike, measured on git 2.43.0), was never
+# read. Both come from each index the passes above read; a link's work-tree
+# target too, and a path whose type changed in the work tree (a file swapped for
+# a link or back, which `git commit -a` carries and the passes above read by its
+# index type). A name is matched whole and by each path component, so an
+# anchored pattern (^...$) matches a name in a subdirectory too. A matching name
+# is never printed, from any list: printing it would print the secret.
+
+# name_hit NAME: true if the whole path or any component matches, or if grep
+# fails (then the name is withheld: the safe side).
+name_hit() {
+  local r=0
+  grep -qiE -f "$pats" <<< "$1"$'\n'"${1//\//$'\n'}" 2>/dev/null || r=$?
+  [[ $r -ne 1 ]]
+}
+# unquote NAME: git's C-quoted form of a path ("a\"b", "t\td", "c\001x") back
+# to the raw name, so name_hit sees what a pattern names (git quotes a path
+# holding a quote, a backslash or a control character, even with
+# core.quotepath=false). Octal \NNN becomes \0NNN, the form printf %b reads.
+unquote() {
+  local q=$1
+  if [[ $q != \"*\" ]]; then printf '%s' "$q"; return; fi
+  q=${q:1:${#q}-2}
+  q=${q//\\\"/\"}
+  q=$(printf '%s' "$q" | sed 's/\\\([0-7][0-7][0-7]\)/\\0\1/g')
+  printf '%b' "$q"
+}
+# target_hit TEXT: 0 match, 1 none, 2 error
+target_hit() {
+  local r=0
+  grep -qiE -f "$pats" <<< "$1" 2>/dev/null || r=$?
+  return "$r"
+}
+# lk and tf hold raw paths (a name can hold a newline, so no joined string);
+# "${lk[@]+"${lk[@]}"}" keeps an empty array legal under set -u in bash < 4.4.
+nhit=0; lk=(); tf=()
+# names_links [ENV-PREFIX...]: sets nhit, appends to links; 2 if anything could
+# not be read.
+names_links() {
+  local rec path sha t r ps
+  "$@" "${g[@]}" ls-files -s -z --full-name -- ':(top)' > "$lst" 2>/dev/null || return 2
+  set +e
+  # One grep for every name and every component (a name holding a newline is
+  # split, and both halves are still matched). Not inside $(...): PIPESTATUS
+  # would then hold the assignment's status. The count goes through $err, free
+  # once the grep passes are done; it says only whether any name matched.
+  tr '\0' '\n' < "$lst" | cut -f2- | awk '{ print; gsub("/", "\n"); print }' \
+    | LANGUAGE=C LC_MESSAGES=C grep -ciE -f "$pats" > "$err" 2>/dev/null
+  ps=("${PIPESTATUS[@]}")
+  set -e
+  [[ ${ps[0]} -eq 0 && ${ps[1]} -eq 0 && ${ps[2]} -eq 0 && ${ps[3]} -le 1 ]] || return 2
+  r=$(< "$err")
+  [[ $r =~ ^[0-9]+$ ]] || return 2
+  if [[ $r -gt 0 ]]; then nhit=1; fi
+  while IFS= read -r -d '' rec; do
+    [[ $rec == "120000 "* ]] || continue
+    path=${rec#*$'\t'}; sha=${rec#120000 }; sha=${sha%% *}
+    t=$("$@" "${g[@]}" cat-file blob "$sha" 2>/dev/null) || return 2
+    if [[ -L "$cwd_top/$path" ]]; then
+      t+=$'\n'$(readlink -- "$cwd_top/$path" 2>/dev/null) || return 2
+    elif [[ -f "$cwd_top/$path" ]]; then
+      # core.symlinks=false (Git for Windows' default) checks a link out as a
+      # plain file holding its target; `git commit -a` commits that file's text
+      # as the target, and diff-files calls the edit M, not T.
+      t+=$'\n'$(cat -- "$cwd_top/$path" 2>/dev/null) || return 2
+    fi
+    r=0; target_hit "$t" || r=$?
+    [[ $r -le 1 ]] || return 2
+    [[ $r -eq 0 ]] || continue
+    if name_hit "$path"; then nhit=1; else lk+=("$path"); fi
+  done < "$lst"
+}
+# type_changes: paths whose work-tree type differs from the index (diff-files
+# names them relative to the top). A link is read as a link, a file as content.
+type_changes() {
+  local path p t r
+  "${g[@]}" diff-files -z --name-only --diff-filter=T -- ':(top)' > "$lst" 2>/dev/null || return 2
+  while IFS= read -r -d '' path; do
+    p="$cwd_top/$path"
+    if [[ -L "$p" ]]; then
+      t=$(readlink -- "$p" 2>/dev/null) || return 2
+      r=0; target_hit "$t" || r=$?
+    elif [[ -f "$p" ]]; then
+      r=0; grep -qiE -f "$pats" -- "$p" 2>/dev/null || r=$?
+    else
+      continue
+    fi
+    [[ $r -le 1 ]] || return 2
+    [[ $r -eq 0 ]] || continue
+    if name_hit "$path"; then nhit=1
+    elif [[ -L "$p" ]]; then lk+=("$path")
+    else tf+=("$path"); fi
+  done < "$lst"
+}
+if [[ $rc -le 1 ]]; then
+  rnl=0
+  names_links || rnl=$?
+  if [[ $rnl -eq 0 && -n "$hidx" ]]; then names_links env "${hargs[@]}" || rnl=$?; fi
+  if [[ $rnl -eq 0 ]]; then type_changes || rnl=$?; fi
+  if [[ $rnl -ne 0 ]]; then
+    echo "leak-check: could not read the tracked file names, symlink targets or type changes of $cwd_top, so nothing was checked — not a clean result." >&2
+    exit 2
+  fi
+  # Withhold every listed path whose name matches; the rest are printed, a raw
+  # path holding a control character in %q form (a newline would otherwise
+  # start a line of its own, which CI can read as a workflow command). git's
+  # own list is quoted by git already (core.quotepath=false: only control
+  # characters, quotes and backslashes).
+  shown=''
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    if name_hit "$(unquote "$f")"; then nhit=1; else shown+="$f"$'\n'; fi
+  done <<< "$files"
+  for f in "${tf[@]+"${tf[@]}"}"; do
+    if [[ "$f" == *[[:cntrl:]]* ]]; then f=$(printf '%q' "$f"); fi
+    shown+="$f"$'\n'
+  done
+  files=$(printf '%s' "$shown" | sort -u)
+  shown=''
+  for f in "${lk[@]+"${lk[@]}"}"; do
+    if [[ "$f" == *[[:cntrl:]]* ]]; then f=$(printf '%q' "$f"); fi
+    shown+="$f"$'\n'
+  done
+  links=$(printf '%s' "$shown" | sort -u)
+  if [[ $nhit -gt 0 || -n "$links" || -n "$files" ]]; then rc=0; fi
+fi
+
 case $rc in
   0)
-    echo "leak-check: BLOCKED content found in:" >&2
-    echo "$files" >&2
+    if [[ -n "$files" ]]; then
+      echo "leak-check: BLOCKED content found in:" >&2
+      echo "$files" >&2
+    fi
+    if [[ -n "$links" ]]; then
+      echo "leak-check: BLOCKED symlink target in:" >&2
+      echo "$links" >&2
+    fi
+    if [[ $nhit -gt 0 ]]; then
+      echo "leak-check: BLOCKED: tracked file name(s) match (names not shown: a name can hold the secret)" >&2
+    fi
     echo "leak-check: (matches not shown on purpose — run 'git grep -iE -f <blocklist>' locally to see them)" >&2
     exit 1
     ;;
