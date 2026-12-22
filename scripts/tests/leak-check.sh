@@ -296,7 +296,7 @@ list="$F/absent.txt" GIT_DIR="$F/none" expect no-blocklist-with-bad-git-dir 0 "n
 # declared residual (whoever sets the environment controls the run), so this is a
 # pin of the choice, not of a false clean the shipped script ever had.
 at "$repo"
-# shellcheck disable=SC2317 # run by the guard under test, which imports the exported function
+# shellcheck disable=SC2317,SC2329 # run by the guard under test, which imports the exported function (SC2317 on older shellcheck, SC2329 on newer)
 compgen() { :; }; export -f compgen
 # [compgen-shadowed-clear — new: fails on 883f6bd; mutants that fail it: M1, M12]
 GIT_LITERAL_PATHSPECS=1 expect compgen-shadowed-clear 1 "leaky.txt" "$secret"
