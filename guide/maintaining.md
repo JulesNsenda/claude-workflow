@@ -70,6 +70,66 @@ a deliberate PR (the version and its integrity, on adjacent lines) and it shows
 what the newer validator says. The pin is trusted, not proven: a compromised
 pinned binary could forge green as well as red.
 
+## Scheduled smoke run
+
+The CI workflow runs only on a push to `main`, a tag or a pull request, so a
+quiet repo never finds out that a check has stopped working: a new runner image,
+a new PSScriptAnalyzer on the gallery, the pinned Claude Code tarball gone from
+npm, or a `LEAK_BLOCKLIST` secret that changed and was never scanned with.
+[`smoke.yml`](../.github/workflows/smoke.yml) covers that
+([issue #48](https://github.com/JulesNsenda/claude-workflow/issues/48)). It
+calls `ci.yml`, so every job there runs, fixtures and canaries included. ("Smoke"
+here is this workflow, not the run-stats smoke test job above.)
+
+- weekly, Mondays at 05:17 UTC, on the tip of `main`;
+- by hand from the Actions tab or with `gh workflow run smoke.yml`, on a branch
+  you pick (only once the file is on `main`);
+- on a pull request that touches `.github/workflows/`, so that an edit breaking
+  only the call (`workflow_call` removed, a permission wider than the caller
+  grants, a secret passed that `ci.yml` does not declare) is tried on the PR
+  that makes it. Such a PR runs the CI jobs twice. A broken call is a
+  startup_failure run in the Actions tab, and GitHub notifies whoever pushed
+  the commit, if their Actions notifications are on: it adds no red check to the
+  PR and does not block a merge, so look for it before merging a workflow change.
+
+The run is red unless the called CI run succeeded and, on anything but a pull
+request, the leak job reported that it had a blocklist to scan with. A push run
+skips the leak scan with a notice when the secret is empty, which is right for a
+fork and wrong for the weekly check; a pull request still passes, since a fork
+has no secrets. The verdict is the run's own status, shown in the Actions tab.
+The CI badge in the README reports `ci.yml`'s own runs, not these. The verdict
+step and the leak job's scan step have fixtures of their own,
+`bash scripts/tests/smoke-verdict.sh`, run by the CI job of the same name.
+
+What the smoke run does not cover is listed in one place, its row in
+[`gate-audit.md`](./gate-audit.md). What an operator does about it:
+
+- **A missing Monday run is silent.** GitHub can delay or drop a scheduled run
+  under load, so look in the Actions tab now and then.
+- **GitHub disables the schedule of a public repository after 60 days without
+  activity.** Turn it back on with `gh workflow enable smoke.yml`.
+- **Notifications for a scheduled run go to one person:** whoever last changed
+  the cron line, or, after the workflow was disabled, whoever re-enabled it. So
+  re-enabling a disabled workflow (the command above) moves them to you; on one
+  that is not disabled, edit the cron line to take them over.
+- **A fork** runs no schedule until its owner enables scheduled workflows; an
+  owner who does can set their own `LEAK_BLOCKLIST` secret or disable
+  `smoke.yml`.
+- **A blocklist update can name files publicly.** A later run scans with the new
+  patterns, and a match prints the names of the files in a public log. So before
+  changing the secret:
+  1. Write the new list to the default `~/.claude/leak-blocklist.txt`, outside
+     the clone.
+  2. Run `bash scripts/leak-check.sh` on an up-to-date `main`, on every branch
+     with an open PR from this repo (its runs get the secret), on any branch
+     you mean to dispatch on, and on any commit you will tag. The scan folds
+     case by your locale and CI by its own, so a pattern with non-ASCII letters
+     can differ between them (the encodings row in `gate-audit.md`).
+  3. Push any fix first. Its diff is public and shows what was removed, so word
+     the commit message neutrally. The string stays in history: only a history
+     rewrite truly removes it. Until the fix is pushed, don't re-run older CI
+     runs either: a re-run scans its old commit with the new list.
+
 ## Releases
 
 Two things carry the version that a *consumer* reads — the git tag a clone pins

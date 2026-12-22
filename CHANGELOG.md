@@ -39,6 +39,16 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   file and reads a bracketed file name literally, and the shellcheck step unsets
   `SHELLCHECK_OPTS`. The PowerShell job also lints the two new `.ps1` files,
   prints the module version that loads and checks out without credentials.
+- **Every CI check now runs weekly, with no commit** (#48).
+  `.github/workflows/smoke.yml` calls `ci.yml`, which gains a `workflow_call`
+  trigger, on Mondays, on dispatch, and on a pull request that touches a
+  workflow. The run is red unless the called CI run succeeded and, on anything
+  but a pull request, unless the leak job reports that it had a blocklist: it
+  skips an empty `LEAK_BLOCKLIST` secret and passes, so `ci.yml` now returns a
+  `leak_scanned` output. The verdict step and the leak job's scan step have
+  fixtures, `scripts/tests/smoke-verdict.sh`, in a CI job of their own.
+  `guide/maintaining.md` says what an operator does, and the smoke run row of
+  `guide/gate-audit.md` what it does not cover.
 
 ### Changed
 

@@ -21,6 +21,43 @@ on:
     # write` step — must account for that.
     tags: ['*']
   pull_request:
+  # For smoke.yml (#48): the same jobs, fixtures and canaries included, with no
+  # copy of them to drift.
+  #
+  # NOTE: so every job here also runs as a called workflow from smoke.yml:
+  # weekly, on dispatch, and on PRs that touch a workflow. The event and the ref
+  # are then the caller's, and anything added here must account for that too:
+  # - a job or step `if:` that is false, or `continue-on-error` on either, still
+  #   leaves the called run `success`, so smoke.yml reads a check that did not
+  #   run, or failed, as passed;
+  # - a new `secrets.X` must be declared under workflow_call AND passed by
+  #   smoke.yml's `ci` job, or it is empty in the called run, with no error;
+  # - a permission beyond `contents: read` must also be granted on smoke.yml's
+  #   `ci` job, or the smoke run fails at startup, before any job;
+  # - a `concurrency:` group here must not equal one in smoke.yml, or GitHub
+  #   cancels the called run as a deadlock and the smoke run is red with `ci`
+  #   cancelled; `github.workflow` reads the caller's name in a called run, so a
+  #   group built from it is no longer this file's.
+  workflow_call:
+    secrets:
+      # Optional so that a caller that does not pass it still starts. `required`
+      # only checks that the caller passes the secret, not that it has a value,
+      # and a startup failure would leave no job to give a verdict; a missing or
+      # empty one shows in leak_scanned instead. smoke.yml, not this file,
+      # decides when that is a failure, so the push and PR behaviour of the leak
+      # job is unchanged. Rejected (#48): a `require_blocklist` input that makes
+      # the leak step fail on an empty secret (a caller that forgets the input
+      # skips green), and branching the leak step on the event name (cannot be
+      # observed before smoke.yml is on main). The output fails closed whatever
+      # breaks between the caller's secret and the scan.
+      LEAK_BLOCKLIST:
+        required: false
+    outputs:
+      leak_scanned:
+        description: >-
+          'true' when the leak job had a blocklist to scan with, 'false' when the
+          secret was empty; empty if the job never reached that step.
+        value: ${{ jobs.leak-check.outputs.scanned }}
 
 permissions:
   contents: read
@@ -29,6 +66,8 @@ jobs:
   leak-check:
     name: Leak guard (no private strings)
     runs-on: ubuntu-latest
+    outputs:
+      scanned: ${{ steps.scan.outputs.scanned }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,18 +78,27 @@ jobs:
         # prove that a git grep error is never reported as "clean".
         run: bash scripts/tests/leak-check.sh
       - name: Grep tracked files against the private blocklist
+        id: scan
         env:
           # One extended regex per line. Lives in repo settings, NOT in the
           # tree — the blocklist names exactly what must never appear here.
           # Absent on forks/PRs without secrets: the job skips (fail-open for
           # outsiders; the owner's pushes are the vector that matters).
           BLOCKLIST: ${{ secrets.LEAK_BLOCKLIST }}
+        # `scanned` becomes the workflow_call output leak_scanned, which
+        # smoke.yml's verdict reads: a skip below succeeds, so the job's result
+        # cannot tell a scan from no scan. It is written before the scan, so a
+        # hit or a refusal (the job red with its own message) does not also read
+        # as "no blocklist". scripts/tests/smoke-verdict.sh runs this block with
+        # a stub scanner, and finds it by `id: scan`.
         run: |
           if [ -z "$BLOCKLIST" ]; then
+            echo "scanned=false" >> "$GITHUB_OUTPUT"
             echo "::notice::LEAK_BLOCKLIST secret not set - leak guard skipped. Set it under Settings > Secrets and variables > Actions."
             exit 0
           fi
           printf '%s\n' "$BLOCKLIST" > "$RUNNER_TEMP/blocklist.txt"
+          echo "scanned=true" >> "$GITHUB_OUTPUT"
           bash scripts/leak-check.sh "$RUNNER_TEMP/blocklist.txt"
       - name: Every tracked Markdown file and shell script must be valid UTF-8
         run: |
@@ -211,6 +259,22 @@ jobs:
         # what ships. Every older version of it fails at least two cases here
         # on Linux (more on Windows, where the junction cases bite).
         run: bash scripts/tests/bug-hunter-recipe.sh
+
+  smoke-verdict:
+    name: smoke-verdict.sh (fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Run the fixtures against smoke.yml's verdict and the leak scan step
+        # smoke.yml's verdict has failing branches that a healthy week never
+        # takes; here the shipped block runs against each result, output and
+        # event, and the leak job's `scanned` record against a stub scanner, on
+        # every push and PR.
+        run: bash scripts/tests/smoke-verdict.sh
 
   shellcheck:
     name: shellcheck

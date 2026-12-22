@@ -1,0 +1,97 @@
+name: Smoke
+
+# A check that silently stopped working looks the same as one that passes, and
+# ci.yml runs only on a push, a tag or a PR, so a quiet repo never finds out
+# (#48). This runs every ci.yml job weekly with no commit: the runner image, the
+# tool versions, npm and the LEAK_BLOCKLIST secret can all change under an
+# unchanged tree.
+#
+# It cannot report a run that never happens: GitHub disables the schedule after
+# 60 days without repository activity, and a workflow that fails at startup runs
+# no job, `report` included. guide/maintaining.md says what an operator does;
+# the smoke run row in guide/gate-audit.md lists all that it does not cover.
+
+on:
+  schedule:
+    # Mondays 05:17 UTC. Off the hour on purpose: GitHub delays scheduled runs,
+    # and can drop them, at busy times such as the start of an hour.
+    - cron: '17 5 * * 1'
+  # By hand, on any branch. Only offered once this file is on main.
+  workflow_dispatch:
+  # So that an edit which breaks only the scheduled call (workflow_call removed,
+  # a permission wider than the caller's, a YAML error in this file) is tried on
+  # the PR that makes it, not on the next Monday: GitHub itself validates the
+  # call. guide/maintaining.md says how a broken one shows. Of the secret
+  # mismatches GitHub refuses only two: one passed here that ci.yml does not
+  # declare, and a required one not passed. Any other leaves the secret silently
+  # empty (see the NOTE above `workflow_call:` in ci.yml); for LEAK_BLOCKLIST the
+  # verdict's leak_scanned check catches that. Rejected: a grep for the contract,
+  # a new parser to maintain. The price is that such a PR runs the ci.yml jobs
+  # twice.
+  pull_request:
+    paths: ['.github/workflows/**']
+
+# Nothing by default; each job states what it needs.
+permissions: {}
+
+jobs:
+  ci:
+    name: ci
+    uses: ./.github/workflows/ci.yml
+    # No timeout-minutes: GitHub does not accept one on a job that calls a
+    # workflow, so the limits are the called jobs' own.
+    permissions:
+      contents: read
+    secrets:
+      # By name, not `inherit`: the called jobs get the one secret they read.
+      LEAK_BLOCKLIST: ${{ secrets.LEAK_BLOCKLIST }}
+
+  report:
+    name: smoke verdict
+    needs: [ci]
+    # The one job-level `if:`: without it a failed need skips this job, and the
+    # verdict is lost exactly when there is one to give.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # No checkout and no `uses:` step: the verdict runs nothing from the tree.
+    # ci.yml's smoke-verdict.sh (fixtures) job runs the block below on every
+    # push and PR. The suite finds it by `id: verdict` in this job and runs it
+    # alone, so it refuses what would change whether or how the runner runs it:
+    # `if:`, `continue-on-error:` or `shell:` on the step, and any job key
+    # outside its allowlist (a new one is added there too).
+    steps:
+      - name: ci must have succeeded, and scanned unless this is a pull request
+        id: verdict
+        env:
+          CI_RESULT: ${{ needs.ci.result }}
+          LEAK_SCANNED: ${{ needs.ci.outputs.leak_scanned }}
+        # Anything but `success` fails, so `skipped` and `cancelled` are not
+        # read as passing. ci.yml's leak job skips with a notice, and succeeds,
+        # when the secret is empty, which is right for a fork and wrong for the
+        # owner's weekly run: it would read green with nothing scanned. So only
+        # exactly `true` counts, and only a pull_request (a fork's PR has no
+        # secrets) may do without it: every other event fails, the two used
+        # today and any trigger added later. Both are checked before exiting,
+        # each named. A failed called run may pass no outputs, so an empty value
+        # beside a failed `ci` is reported as unknown, not as a missing secret.
+        # Branching in the body, never an `if:` (ci.yml's house rule): the step
+        # always runs and logs what it decided.
+        run: |
+          rc=0
+          if [ "$CI_RESULT" != success ]; then
+            echo "::error::smoke: job ci ended '$CI_RESULT', not success"; rc=1
+          fi
+          if [ "$LEAK_SCANNED" != true ]; then
+            if [ "$CI_RESULT" != success ] && [ -z "$LEAK_SCANNED" ]; then
+              echo "::error::smoke: the leak scan result is unknown because ci did not succeed (leak_scanned is empty): fix ci first."
+              rc=1
+            elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::notice::smoke: the leak guard reported no scan on a pull_request run (a fork has no secrets); not a failure here."
+            else
+              echo "::error::smoke: the leak guard reported no scan (leak_scanned='$LEAK_SCANNED') on a $GITHUB_EVENT_NAME run. Set the LEAK_BLOCKLIST secret under Settings > Secrets and variables > Actions and check that smoke.yml's ci job passes it, or the runner dropped the output as masked: look for Skip output 'scanned' in the leak job's log."
+              rc=1
+            fi
+          fi
+          if [ "$rc" -eq 0 ]; then echo "  ok — smoke passed (ci: $CI_RESULT, leak_scanned: '$LEAK_SCANNED')"; fi
+          exit "$rc"
