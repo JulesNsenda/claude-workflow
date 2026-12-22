@@ -11,7 +11,7 @@ flowchart TD
     Task([Task arrives]) --> Gear{"Pick a gear —<br/>risk × blast radius"}
     Gear -->|"trivial / obvious"| Skip["Skip — just do it"]
     Gear -->|"bounded,<br/>self-contained"| Light["Light — inline plan, one reviewer,<br/>verify + test + runtime check"]
-    Gear -->|"feature / refactor /<br/>security-sensitive"| Orient
+    Gear -->|"feature / refactor /<br/>unrecoverable miss"| Orient
 
     subgraph P1["Phase 1 — Plan"]
         Orient["Recall memories —<br/>main session, not a subagent"]:::frontier --> Map["Map the subsystem"]:::fast
@@ -37,7 +37,7 @@ flowchart TD
         G4["Gate 4 · runtime verify —<br/>drive the real flow end-to-end"] --> G5
         G5["Gate 5 · simplify —<br/>a junior can read it, behaviour unchanged"] --> ReV
         ReV["Re-verify — re-run Gates 3 + 4<br/>on the simplified code<br/>(may overlap when run-only)"]
-        Fix["Fix loop —<br/>re-plan, re-implement"]:::frontier
+        Fix["Fix loop — max 2 per item<br/>re-plan, re-implement"]:::frontier
         G1 -. "fail" .-> Fix
         G2 -. "fail" .-> Fix
         G3 -. "fail" .-> Fix

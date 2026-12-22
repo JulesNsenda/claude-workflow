@@ -39,8 +39,9 @@ gets silently bypassed, which is worse than a lighter one that gets used:
   clone that the `~/.claude/skills/plan-gates` link points into (not the
   current project).
 - **Full.** New features, multi-file refactors, schema/API changes, anything
-  security-sensitive or approach-uncertain → **invoke the `plan-gates`
-  skill** and follow it end to end.
+  where a miss would be unrecoverable (auth, payments, data loss, a secret
+  published with no backstop), or approach-uncertain → **invoke the
+  `plan-gates` skill** and follow it end to end.
 
 When unsure, err one gear heavier — the user can say "just do it" to drop
 down. Cost context: multi-agent runs ≈ 15× the tokens of a chat exchange

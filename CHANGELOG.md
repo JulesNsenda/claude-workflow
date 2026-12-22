@@ -17,10 +17,33 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
-Minor: rules and report fields added for #42; nothing renamed, one `plan-gates`
-step replaced (see Removed).
+Minor: rules and report fields added for #42, and `plan-gates` fix loops
+bounded; nothing renamed. The full-gear trigger, one `plan-gates` step and the
+fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Changed
+
+- **`plan-gates` fix loops now converge.** A run on one shell script went five
+  review passes and six fix loops without finishing: every `scope: fix`
+  finding blocked at any severity, the full panel re-read the whole change at
+  `xhigh` each loop, and the third-loop stop was only an offer.
+  - A fix-loop pass is a re-check: only the reviewers whose findings the fix
+    actions (plus `bug-hunter` when the fix changed anything the project runs
+    or loads as instructions), each at its own pin.
+  - Only a `high`/`critical` `scope: fix` finding, or any finding that makes a
+    Goal case worse than before the change, blocks; a medium/low one left open
+    is counted as dropped and listed as a follow-up (outward text gives a count).
+  - Two fix loops per plan-item, then commit with follow-ups or cut (either
+    once Gates 3–5 pass), or re-plan as a new approval stop that does not reset
+    the count; never "continue", unattended runs included.
+  - The plan draft carries a threat model the panel can challenge, kept as a
+    **Threat model and out of scope** section; a plan-item fixing more than
+    about three Goal cases is split; a fix that replaces the approach is a
+    re-plan.
+  - Root `CLAUDE.md` full-gear test: a miss would be unrecoverable (auth,
+    payments, data loss, a secret published with no backstop), replacing
+    "security-sensitive". `xhigh` follows the same test, for the plan pass and
+    each plan-item's first Gate 2 pass; `effort_diff` records those passes.
 
 - **A check that did no work no longer counts as a pass** (#42, instruction
   level).
@@ -71,7 +94,40 @@ step replaced (see Removed).
   `LEAK_CHECK_REPO=<path>` naming it. Every counted file is searched: the
   index as well as the work tree, so a tracked file deleted locally or left
   out of a sparse checkout is no longer skipped. A `git grep` match that names
-  no file is an error too. New fixtures for each, verified by mutation.
+  no file is an error too, and so is an index entry whose object cannot be read
+  (it used to read as "no match"; a git warning on stderr is not an error). The
+  repo is identified by its git common dir, not its work-tree path, so a run
+  from a linked worktree of the same repo (and a pre-commit hook there) scans
+  that worktree; a submodule or any other repo is refused. `LEAK_CHECK_REPO`
+  names a tree on purpose, so the run must be from that very tree (and that
+  tree's own repo): a sibling worktree is refused too, as is a repo whose
+  `core.worktree` points at it. The caller's git environment (`GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_LITERAL_PATHSPECS`, ...) has no effect on what is
+  scanned, except as described next, and `git replace` objects are not
+  followed; `GIT_CONFIG*` and the transport variables are kept, and trace
+  output and a configured `core.fsmonitor` hook no longer count as errors. A
+  `GIT_DIR` or `GIT_COMMON_DIR` that names another repo than the current
+  directory's, or a `GIT_WORK_TREE` that names another tree, is refused. That
+  also refuses layouts with no discoverable `.git` (vcsh, a bare
+  `--git-dir`/`--work-tree` dotfiles setup): unsupported, with no workaround, and
+  a narrowing against 2.4.0, which scanned them. To scan another repo, run from
+  it with `LEAK_CHECK_REPO=<path>` naming it. A pre-commit hook's temporary
+  index (`GIT_INDEX_FILE`, resolved as git resolves it, with
+  `GIT_OBJECT_DIRECTORY` and the alternates) is read, as an extra pass. It must
+  name a file; a relative one with `GIT_DIR` set is refused when the hook runs
+  anywhere but the top of the work tree (git reads it from the current
+  directory there, so the hook and the commit could read different files); a
+  newline in either variable is refused; so is a hook that changes into a
+  subdirectory when git gave it `GIT_WORK_TREE` (as `git --work-tree=<dir>
+  commit` does) or a relative `GIT_DIR`. A tracked-file list that cannot be
+  read is refused. Reached through a symlink (a hook, a `PATH` entry), the
+  script now names the repo of its target, not of the link, which it used to
+  refuse as "not inside a git work tree" (a link inside another project to
+  this clone's guard is now refused as the wrong repo: copy the script there,
+  or set `LEAK_CHECK_REPO`); a newline in the link's path or target, a symlink loop past 64 hops or an
+  unreadable link is refused, and so is a run fed on stdin (`bash <
+  leak-check.sh`), which used to stop on a bash "unbound variable" error. New
+  fixtures for each, verified by mutation.
 
 ## [2.4.0] - 2026-12-10
 
