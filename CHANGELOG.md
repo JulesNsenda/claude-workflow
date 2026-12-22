@@ -124,10 +124,20 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   script now names the repo of its target, not of the link, which it used to
   refuse as "not inside a git work tree" (a link inside another project to
   this clone's guard is now refused as the wrong repo: copy the script there,
-  or set `LEAK_CHECK_REPO`); a newline in the link's path or target, a symlink loop past 64 hops or an
-  unreadable link is refused, and so is a run fed on stdin (`bash <
-  leak-check.sh`), which used to stop on a bash "unbound variable" error. New
-  fixtures for each, verified by mutation.
+  or set `LEAK_CHECK_REPO`); a newline in the link's path or target, a symlink
+  loop past 64 hops or an unreadable link is refused, and so is a run fed on
+  stdin (`bash < leak-check.sh`), which used to stop on a bash "unbound
+  variable" error. New fixtures for each, verified by mutation.
+- **`scripts/leak-check.sh` reads a blocklist saved with a byte-order mark.**
+  An editor's "UTF-8 with BOM" made the mark part of the first pattern, which
+  then matched nothing: a one-pattern list reported clean over a matching
+  file. Marks are now stripped from the start of every line (a list joined
+  with `cat` can carry one mid-file), and a blocklist the filter fails to
+  read in full is refused rather than scanned short. Also: with no argument,
+  no `LEAK_BLOCKLIST_FILE` and `HOME` unset or empty, the guard refuses (exit
+  2) instead of stopping on a bash error with exit 1, the BLOCKED code (an
+  empty `HOME` used to skip); and an interrupted run (Ctrl-C, a cancelled CI
+  job) exits 2 saying nothing was checked, and removes its temp files.
 
 ## [2.4.0] - 2026-12-10
 

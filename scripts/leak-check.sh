@@ -31,6 +31,12 @@ set -euo pipefail
 # repo's .git: ids() below cds to a relative common dir such as .git.
 unset CDPATH
 
+# With no argument, no LEAK_BLOCKLIST_FILE and no HOME there is nowhere to look:
+# set -u used to stop here with a bash error and exit 1, which reads as BLOCKED.
+if [[ -z "${1:-}" && -z "${LEAK_BLOCKLIST_FILE:-}" && -z "${HOME:-}" ]]; then
+  echo "leak-check: HOME is unset or empty, so there is no default blocklist to read — nothing was checked. Pass the blocklist as an argument or set LEAK_BLOCKLIST_FILE." >&2
+  exit 2
+fi
 list="${1:-${LEAK_BLOCKLIST_FILE:-$HOME/.claude/leak-blocklist.txt}}"
 
 if [[ ! -f "$list" ]]; then
@@ -48,14 +54,34 @@ fi
 # - no `-I`: binary files (or files marked binary in .gitattributes) are
 #   scanned too; only file names are ever printed, so that leaks nothing.
 # - CRs are stripped from the blocklist first: a pattern ending in CR (a list
-#   saved on Windows, or a pasted secret) would otherwise match nothing.
+#   saved on Windows, or a pasted secret) would otherwise match nothing. So is a
+#   UTF-8 byte-order mark at the start (an editor's "UTF-8 with BOM"): it became
+#   part of the first pattern, which then matched nothing (measured: a list
+#   whose only pattern carried one reported clean over a matching file).
 # - Blank lines are dropped (an empty pattern matches every file), and a
 #   blocklist with no pattern left is an error: matching nothing is not clean.
 pats=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
 trap 'rm -f "$pats"' EXIT
 err=$(mktemp) || { echo "leak-check: mktemp failed" >&2; exit 2; }
-trap 'rm -f "$pats" "$err"' EXIT
-tr -d '\r' < "$list" | grep -v '^[[:space:]]*$' > "$pats" || true
+# The EXIT trap disarms the signal trap first: a signal after the verdict must
+# neither turn a printed BLOCKED or clean into exit 2 nor cut the cleanup short
+# (the copy in $pats is the private blocklist).
+trap 'trap "" INT TERM HUP; rm -f "$pats" "$err"' EXIT
+# Interrupted (Ctrl-C, a CI cancel), the run checked nothing: say so, and leave
+# through the EXIT trap so the temp files go too.
+trap 'echo "leak-check: interrupted, so nothing was checked — not a clean result." >&2; exit 2' INT TERM HUP
+bom=$(printf '\357\273\277')
+# Every line, and any number of marks: a list joined with `cat a b` can carry
+# one at the start of a later line. Only grep's "no lines left" (1) is allowed;
+# a failed tr or sed could leave a truncated list whose lost patterns read clean.
+set +e
+tr -d '\r' < "$list" | LC_ALL=C sed "s/^\($bom\)*//" | grep -v '^[[:space:]]*$' > "$pats"
+ps=("${PIPESTATUS[@]}")
+set -e
+if [[ ${ps[0]} -ne 0 || ${ps[1]} -ne 0 || ${ps[2]} -gt 1 ]]; then
+  echo "leak-check: could not read the blocklist at $list, so nothing was checked — not a clean result." >&2
+  exit 2
+fi
 if [[ ! -s "$pats" ]]; then
   echo "leak-check: the blocklist at $list has no patterns — nothing was checked, not a clean result." >&2
   exit 2

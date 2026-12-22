@@ -62,6 +62,11 @@
 #   joined to the cwd, not to the link's directory; M61 (msg) the regular-file
 #   test dropped; M62 (msg) a newline in a link target not refused; M63 (msg) the
 #   same, in the path the script was run by
+#   M64 (verdict) the BOM not stripped; M64b (verdict) stripped from line 1
+#   only, once; M65 (msg) no HOME check; M66 (msg) no INT/TERM/HUP trap; M67
+#   (msg) the blocklist pipeline's status not checked. The EXIT trap's disarm of
+#   the signal trap has no mutant: a signal inside the EXIT path is a race no
+#   fixture can hit reliably.
 #   M28 relative common dir not resolved from the directory git ran in
 #   M29 a hit beside a non-warning stderr line becomes an error
 # Retired, with the code they mutated: M8 (the cwd-git-dir vs top check) and M34
@@ -1067,6 +1072,59 @@ at "$repo"
 # [rev-parse-failure-refused — regression: holds on 883f6bd; mutants that fail it: M11]
 FAKE_FAIL_DIR=. PATH="$F/bin:$PATH" expect rev-parse-failure-refused 2 \
   "is not inside a git work tree, so nothing was checked" "$secret"
+
+# A blocklist saved as "UTF-8 with BOM": the mark is stripped, not made part of
+# the pattern (which then matched nothing: a false clean). Here two marks, on
+# the second line, as `cat a b` of two such files gives.
+at "$repo"
+printf 'zzz-no-match\n\357\273\277\357\273\277S3CRET-VALUE-[0-9]+\n' > "$list"
+# [blocklist-bom — new: fails on 5133d93 (clean); mutants that fail it: M64, M64b]
+expect blocklist-bom 1 "leaky.txt" "S3CRET-VALUE-42"
+
+# No argument, no LEAK_BLOCKLIST_FILE, no HOME: its own refusal, not a bash
+# error with exit 1 (the BLOCKED code).
+at "$repo"
+# shellcheck disable=SC2016 # $1 is the inner sh's argument
+runner=(sh -c 'shift; exec env -u HOME -u LEAK_BLOCKLIST_FILE bash "$1"' x)
+# [home-unset-refused — new: fails on 5133d93 (exit 1, unbound variable); mutants that fail it: M65]
+expect home-unset-refused 2 "HOME is unset or empty, so there is no default blocklist" "S3CRET-VALUE-42"
+runner=()
+# shellcheck disable=SC2016 # $1 is the inner sh's argument
+runner=(sh -c 'shift; exec env -u LEAK_BLOCKLIST_FILE HOME= bash "$1"' x)
+# [home-empty-refused — new: fails on 5133d93 (exit 0, a skip); mutants that fail it: M65]
+expect home-empty-refused 2 "HOME is unset or empty, so there is no default blocklist" "S3CRET-VALUE-42"
+runner=()
+
+# A sed that fails after its first line leaves a truncated pattern list; the
+# lost patterns would read as clean, so the run is refused.
+at "$repo"
+printf 'zzz-no-match\nS3CRET-VALUE-[0-9]+\n' > "$list"
+mkdir -p "$F/badsed"
+printf '#!/bin/sh\nhead -n 1\nexit 1\n' > "$F/badsed/sed"
+chmod +x "$F/badsed/sed"
+# [blocklist-filter-failure-refused — new: fails on 5133d93 (no sed stage); mutants that fail it: M64, M67]
+PATH="$F/badsed:$PATH" expect blocklist-filter-failure-refused 2 "could not read the blocklist at" "S3CRET-VALUE-42"
+
+# Interrupted mid-run: exit 2 with its own message, and the temp files are
+# gone. A git that sleeps first holds the run while the signal is sent (bash
+# runs the trap once that git returns).
+at "$repo"
+mkdir -p "$F/slow" "$F/tmpd"
+# the marker says the run reached git, so its signal trap is already set
+printf '#!/bin/sh\n: > "%s"\nsleep 2\nexec %s "$@"\n' "$F/slow/started" "$(command -v git)" > "$F/slow/git"
+chmod +x "$F/slow/git"
+(cd "$repo" && exec env TMPDIR="$F/tmpd" PATH="$F/slow:$PATH" bash "$script" "$list" > "$F/sig.out" 2>&1) &
+sigpid=$!
+for _ in $(seq 100); do [ -e "$F/slow/started" ] && break; sleep 0.1; done
+started=0; [ -e "$F/slow/started" ] && started=1
+kill -TERM "$sigpid"
+sigrc=0; wait "$sigpid" || sigrc=$?
+# [interrupted-cleans-up — new: fails on 5133d93; mutants that fail it: M66]
+if [ "$started" -ne 1 ]; then echo "FAIL interrupted-cleans-up: the run never reached git"; fail=$((fail + 1))
+elif [ "$sigrc" -ne 2 ]; then echo "FAIL interrupted-cleans-up: exit $sigrc, want 2: $(cat "$F/sig.out")"; fail=$((fail + 1))
+elif ! grep -qF "interrupted, so nothing was checked" "$F/sig.out"; then echo "FAIL interrupted-cleans-up: message not found: $(cat "$F/sig.out")"; fail=$((fail + 1))
+elif [ -n "$(find "$F/tmpd" -type f)" ]; then echo "FAIL interrupted-cleans-up: temp files left: $(find "$F/tmpd" -type f)"; fail=$((fail + 1))
+else echo "ok   interrupted-cleans-up"; pass=$((pass + 1)); fi
 
 # no blocklist at all is an explicit, announced skip
 at "$repo"
