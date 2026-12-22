@@ -2,8 +2,9 @@
 name: plan-gates
 description: >-
   The full plan → gate → commit procedure for full-gear work: new features,
-  multi-file refactors, schema/API changes, anything security-sensitive or
-  where the approach is genuinely uncertain. Use whenever a task warrants the
+  multi-file refactors, schema/API changes, anything where a miss would be
+  unrecoverable, or where the approach is genuinely uncertain (the full-gear
+  test of the global gears table). Use whenever a task warrants the
   "full" gear from the global gears table, or when the user says "plan this",
   "full workflow", or asks for the adversarial planning panel. Covers Phase 1
   (orient, draft, adversarial critics, plan file, approval stop) and Phase 2
@@ -39,6 +40,12 @@ reasoning transcripts**.
    **Size it:** more than one independent concern means proposing a split into
    separately approved plans, or dropping a minor concern to its own
    light-gear change; more than ~5 plan-items is a prompt to look for one.
+   A plan-item that fixes more than about three cases listed in the Goal, or
+   needs a new mechanism plus its consumers, is split into plan-items.
+   **Include the threat model in the draft** — who or what the change defends
+   against, which failure matters, which backstops exist (CI, a second gate),
+   and what is deliberately not defended — so every critic receives it and
+   can challenge it.
    Large runs are where review stops converging and fix loops multiply.
 3. **Adversarial panel — at least 3 critics, in parallel** (single message,
    one `Agent` call each). Two are mandatory and predefined:
@@ -48,8 +55,9 @@ reasoning transcripts**.
    Both return the schema defined in their own agent file. Those files are the
    single source of truth for the fields; don't restate them here, or they go
    stale on the next schema change.
-   On a security-sensitive or approach-uncertain plan, spawn these two with the
-   Agent tool's `effort` set to `xhigh` — a project file or skill can't waive
+   Where the gears table's full-gear test holds by a miss being unrecoverable,
+   or the approach is uncertain, spawn these two
+   with the Agent tool's `effort` set to `xhigh` — a project file or skill can't waive
    this; only the user can — and record the level you spawned them at per the
    run-stats effort keys' definition. Spawn the task-fit critics below with
    `effort` set explicitly to the level the predefined critics get (`high`, or
@@ -123,10 +131,14 @@ reasoning transcripts**.
 
    None of this is a fix loop.
 5. **Write the plan file** to `docs/plans/YYYY-MM-DD-<slug>.md` (date from
-   `currentDate`, not a guess), containing: **Goal**, **Approach**,
+   `currentDate`, not a guess), containing: **Goal** (as numbered cases),
+   **Approach**,
    **File-level changes** (a concrete checklist), **Risks & open questions**,
-   **Agent critiques considered** — what each critic raised and how the plan
-   addresses or consciously rejects it — and, appended at Gate 2,
+   **Threat model and out of scope** (from the draft, as the panel left it; a
+   finding outside it may be rejected by citing it, except a `critical` one or
+   one arguing the model should cover it, which goes to step 9's option (c)),
+   **Agent critiques considered** — what each critic raised and how
+   the plan addresses or consciously rejects it — and, appended at Gate 2,
    **Agent critiques considered — diff stage**: same format, separate corpus,
    sub-headed per plan-item and pass (`### <item> · pass N`) so the two stages
    and the fix-loop iterations stay countable apart. Finally **Summary**,
@@ -159,7 +171,7 @@ has become `unknown` stays `unknown`.
    run commands itself, so **never use one giant condition**. Use narrow,
    sequential goals with the proof baked in, advancing as each is met, e.g.:
    - `/goal every file-level change in docs/plans/<file>.md is implemented and the change (git diff HEAD plus the new-file list, as Gate 1 builds them) confirms it`
-   - `/goal every Gate 2 reviewer has returned, on the current change, a valid report or one the user waived, with no unwaived not reviewed, and every finding is actioned, rejected or dropped, per Phase 1 step 4`
+   - `/goal every reviewer that Gate 2 (first pass) or step 9 (re-check) calls for has returned, on the current change, a valid report or one the user waived, with no unwaived not reviewed, and every finding is actioned, rejected or dropped, per Phase 1 step 4`
    - `/goal the test suite passes (<test command>) and every change-surface item is covered`
    - `/goal the affected flow works end-to-end at runtime, observed — not inferred`
    Without `/goal`, the same loop runs, just without auto-continue.
@@ -194,14 +206,17 @@ has become `unknown` stays `unknown`.
    `guide/harness.md` in the claude-workflow clone). Who runs, on the actual diff — bugs live in
    code, not plans:
    - **`security-critic`** and **`architecture-critic`**, at the same effort as
-     the plan pass (Phase 1 step 3, *Adversarial panel*);
-   - every task-fit or project-aware critic, with `effort` set as there;
+     the plan pass (Phase 1 step 3, *Adversarial panel*) — each plan-item's
+     first Gate 2 pass only; fix-loop re-checks follow step 9;
+   - every task-fit or project-aware critic, with `effort` set as there — first
+     pass only, as above;
    - for a diff touching auth, payments or data, an added task-fit critic;
    - **`bug-hunter`**;
    - a correctness pass via the built-in `/code-review` skill, naming the level
      explicitly and never invoking it bare (`guide/harness.md` in the clone carries
      the version-stamped reason), plus the built-in
-     `/security-review` where it fits, on security-sensitive diffs.
+     `/security-review` where it fits, on a diff where a miss would be
+     unrecoverable.
 
    Every `Agent`-spawned reviewer's brief carries the change (Gate 1), named
    as the whole change. If it is empty,
@@ -226,10 +241,8 @@ has become `unknown` stays `unknown`.
    Approach and File-level changes — **never** the critiques sections — the
    convention sources, and an **escape list** you build, because you own the
    plan format. Never hand it another reviewer's findings. In fix-loop passes
-   hand it the full current brief (the change, rebuilt), a statement of what
-   the fix changed, the list of files the fix touched, and its own still-open
-   findings — the one exception to the no-critiques rule. Fix-loop passes: see
-   step 9, *Fix loop*.
+   its brief is step 9's *What they get* — the one exception to the
+   no-critiques rule.
 
    **The escape list.** Build it ONCE per run, at the first Gate 2, and reuse it
    in later passes. The steps:
@@ -339,26 +352,54 @@ has become `unknown` stays `unknown`.
    again. Judge it, and record which you re-ran. This re-run may overlap Gates 3
    and 4 if it meets every condition of Gate 4's overlap rule.
 9. **Fix loop.** Any gate failure: re-plan the fix (frontier), re-implement
-   (mid tier), re-run the affected gates. Repeat until clean. Update the ledger,
+   (mid tier), re-run the affected gates. Update the ledger,
    and if a Gate 3/4 failure is a defect both critic passes missed, note it in
    the plan as an `escape: <category> — <one line>` line (exact format and
    category list: `scripts/run-stats.example.md`).
 
-   Acceptance rule for fix-loop reviews, for every reviewer:
-   - each brief says what the fix changed and carries the `scope` definition;
-   - `scope: fix` is introduced by, or reachable from, what the fix changed,
-     unchanged callers included, or a new path the fix added with no fixture.
-     Only `scope: fix` findings block the loop, and a blocking finding can't be
-     dropped, only actioned or rejected with a written reason;
-   - `scope: earlier` is anything else: triaged per Phase 1 step 4
-     (*Reconcile critiques into a final plan*) at its own severity, and it
-     doesn't hold the loop open;
-   - severity is never re-graded to fit.
+   **A fix-loop pass is a re-check, not a fresh Gate 2.** A Gate 2 re-opened by
+   step 8 runs as one too.
+   - **Who:** the reviewers whose findings the fix actions (`bug-hunter`
+     stands in for `/code-review`, `security-critic` for `/security-review`),
+     plus `bug-hunter` when the fix changed anything the project runs or loads
+     as instructions. Otherwise (a Gate 1 or Gates 3–5 fix, a step-8
+     re-open), the predefined critic or critics whose angle the change
+     touches. Each at its own pin, or `high` for an unpinned critic.
+   - **What they get:** their Gate 2 brief with the change rebuilt (Gate 1),
+     plus a statement of what the fix changed, the files it touched, their
+     own still-open findings, and the `scope` definition. The task: confirm each is closed, and tag
+     every finding.
+   - **`scope`:** `scope: fix` is introduced by, or reachable from, what the
+     fix changed, unchanged callers included, or a new path the fix added with
+     no fixture; `scope: earlier` is anything else.
+   - **What blocks:** a `scope: fix` finding at `high` or `critical`, or a
+     finding of any scope that makes a Goal case worse than before the change.
+     It can't be dropped, only actioned or rejected with a written reason
+     (citing **Threat model and out of scope** where it applies). Every other
+     finding is triaged per Phase 1 step 4 (*Reconcile critiques into a final
+     plan*) at its own severity; a `medium`/`low` one left open is counted as
+     dropped and listed as a follow-up in the critiques (never with the
+     bug-hunter-only tag), and doesn't hold the loop. Severity is never
+     re-graded to fit.
+   - **Fix by deletion first.** A fix that replaces the approach is option (c)
+     below: update **Approach**, run `architecture-critic` on it (plus
+     `security-critic` if the threat model changes) at the plan-pass effort,
+     record it under **Agent critiques considered** as `### re-plan N`, then
+     the approval stop.
+   - **Cap: two fix loops per plan-item.** A third is not on offer as
+     "continue". Choose: (a) commit with the open non-blocking findings
+     recorded as follow-ups, or (b) cut the part the open findings cluster in
+     and ship the rest — either once Gates 3–5 pass on what ships; or (c)
+     re-plan, a new approval stop that does not reset the count. Loops from
+     Gates 3–5 count too, by design: a late failure after two review loops is
+     a sign to stop. Under a
+     standing instruction to work unattended take (a) if nothing blocking is
+     open, else (b); stop for the user only if neither applies.
 10. **Commit per plan-item** as it clears all five gates — tick its checkbox in
    the same commit, with the commit subject in backticks on that line, and
    update the ledger. Don't batch the whole plan into one
-   commit; per-item commits bound derailment and make reverts cheap. If one
-   plan-item needs a third fix loop, or `agents_spawned` passes about twice
+   commit; per-item commits bound derailment and make reverts cheap. If
+   `agents_spawned` passes about twice
    what the plan implied (the Phase 1 panel plus ~7 per plan-item), stop and
    offer the user a re-plan or a split of the remainder before continuing.
 11. **Write the change summary** after the last plan-item commit. First close
@@ -389,7 +430,8 @@ has become `unknown` stays `unknown`.
    **Scrub it before it leaves the machine.** Rejected critic findings stay in
    **Agent critiques considered**, which is local on purpose — a rejected
    security finding is a known weakness, written down. The outward text gives
-   at most a count ("N findings rejected, reasons in the plan file"), and
+   at most a count ("N findings rejected, M follow-ups, reasons in the plan
+   file"), and
    carries nothing client- or machine-specific. Point at the diff, the gates
    and the run stats rather than restating them; a summary that retells the
    diff is one nobody reads. Same bar as Gate 5: a competent junior should

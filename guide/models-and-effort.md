@@ -60,9 +60,11 @@ confidence), which is why `plan-gates` sets `effort` explicitly on task-fit
 critics.
 
 **Risk-tiering has two levers, and they combine.** The spawn-time `effort`
-parameter beats the pin (version floor: see the harness assumptions), so for a
-security-sensitive or approach-uncertain plan `plan-gates` spawns the two
-predefined critics at `xhigh` (plan pass and Gate 2) and records the spawned-at
+parameter beats the pin (version floor: see the harness assumptions), so on a
+plan that is full gear because a miss would be unrecoverable, or whose approach
+is uncertain, `plan-gates` spawns the two predefined critics at `xhigh` (plan
+pass and each plan-item's first Gate 2 pass; fix-loop re-checks run at the
+pin) and records the spawned-at
 level in the run-stats effort keys (see the key definition there). It has to be
 written into the skill: the Agent tool's own instructions (Agent tool
 description, 2.1.340) say to set `effort` only when the user or a file such as

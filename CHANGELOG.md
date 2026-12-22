@@ -17,10 +17,33 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
-Minor: rules and report fields added for #42; nothing renamed, one `plan-gates`
-step replaced (see Removed).
+Minor: rules and report fields added for #42, and `plan-gates` fix loops
+bounded; nothing renamed. The full-gear trigger, one `plan-gates` step and the
+fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Changed
+
+- **`plan-gates` fix loops now converge.** A run on one shell script went five
+  review passes and six fix loops without finishing: every `scope: fix`
+  finding blocked at any severity, the full panel re-read the whole change at
+  `xhigh` each loop, and the third-loop stop was only an offer.
+  - A fix-loop pass is a re-check: only the reviewers whose findings the fix
+    actions (plus `bug-hunter` when the fix changed anything the project runs
+    or loads as instructions), each at its own pin.
+  - Only a `high`/`critical` `scope: fix` finding, or any finding that makes a
+    Goal case worse than before the change, blocks; a medium/low one left open
+    is counted as dropped and listed as a follow-up (outward text gives a count).
+  - Two fix loops per plan-item, then commit with follow-ups or cut (either
+    once Gates 3–5 pass), or re-plan as a new approval stop that does not reset
+    the count; never "continue", unattended runs included.
+  - The plan draft carries a threat model the panel can challenge, kept as a
+    **Threat model and out of scope** section; a plan-item fixing more than
+    about three Goal cases is split; a fix that replaces the approach is a
+    re-plan.
+  - Root `CLAUDE.md` full-gear test: a miss would be unrecoverable (auth,
+    payments, data loss, a secret published with no backstop), replacing
+    "security-sensitive". `xhigh` follows the same test, for the plan pass and
+    each plan-item's first Gate 2 pass; `effort_diff` records those passes.
 
 - **A check that did no work no longer counts as a pass** (#42, instruction
   level).
