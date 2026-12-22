@@ -220,8 +220,18 @@ jobs:
         with:
           # The job runs PR code; it needs no token in .git/config.
           persist-credentials: false
+      - name: Prove shellcheck can still fail (canary)
+        # The runner image's shellcheck is unpinned: one that stopped flagging
+        # would leave the lint below green. The canary asserts it refuses a
+        # known-bad file, naming the rule, and passes a clean one.
+        run: bash scripts/tests/shellcheck-canary.sh
       - name: Lint shell scripts
-        run: shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+        # scripts/tests/shellcheck-canary.sh mirrors these flags, and
+        # .claude/CLAUDE.md (Commands) has a copy of this command, so change them
+        # together. No SHELLCHECK_OPTS: the canary unsets it, so one set here
+        # could mute a rule while the canary stayed green. For the same reason no
+        # -S / --severity above info: SC2086, the rule the canary proves, is info.
+        run: env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
 
   run-stats:
     name: run-stats.sh smoke test
@@ -712,15 +722,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Lint install.ps1 and settings-drift.ps1 (errors fail; warnings reported)
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Install PSScriptAnalyzer
+        # Unpinned on purpose: the canary below catches a release that stops
+        # flagging, which a pin would only hide. The runner image already has the
+        # module (1.25.0 on the ubuntu 26.04 image 20261214). Install-Module
+        # upgrades from PSGallery only when the gallery has a newer one; its
+        # "currently in use" warning is that no-op. The first PSModulePath match
+        # is what loads, and its version is echoed so a changed verdict can be
+        # read against the module it ran on.
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $results = foreach ($f in './install.ps1', './scripts/settings-drift.ps1') {
-            Invoke-ScriptAnalyzer -Path $f -Severity Error, Warning
-          }
-          if ($results) { $results | Format-Table -AutoSize | Out-String | Write-Host }
-          if ($results | Where-Object Severity -eq 'Error') { exit 1 }
+          Write-Host "PSScriptAnalyzer loads: $((Get-Command Invoke-ScriptAnalyzer).Version)"
+      - name: Prove the lint can still fail (canary)
+        # A linter that silently stopped flagging looks like a clean tree. The
+        # canary runs the lint script below on inputs it must refuse or pass.
+        shell: pwsh
+        run: pwsh -NoProfile -File ./scripts/tests/psscriptanalyzer-canary.ps1
+      - name: Lint the PowerShell scripts (errors and parse errors fail; warnings reported)
+        # The verdict lives in the script, so the canary exercises the same code.
+        # Invoked as a child `pwsh -File`, as the canary invokes it. A new .ps1
+        # must be added to this list, and to its copy in .claude/CLAUDE.md
+        # (Commands).
+        shell: pwsh
+        run: pwsh -NoProfile -File ./scripts/psscriptanalyzer-lint.ps1 ./install.ps1 ./scripts/settings-drift.ps1 ./scripts/psscriptanalyzer-lint.ps1 ./scripts/tests/psscriptanalyzer-canary.ps1
 
   settings-drift:
     name: settings-drift.sh (fixtures + installer wiring)

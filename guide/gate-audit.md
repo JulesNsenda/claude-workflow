@@ -20,6 +20,10 @@ leak-check repo-identity work, context in
 [PR #53](https://github.com/JulesNsenda/claude-workflow/pull/53)): the one row
 became two.
 
+Regraded on 2026-12-22, in the commit that added the canaries, for
+[issue #48](https://github.com/JulesNsenda/claude-workflow/issues/48): only the
+shellcheck and PSScriptAnalyzer rows, whose jobs gained a canary.
+
 **Grades.**
 
 - **Enforced:** a script exits non-zero on zero work, and a deliberately broken
@@ -82,8 +86,8 @@ are listed here so the choice is visible and can be revisited.
 | UTF-8 check (inline in `ci.yml`) | No Markdown or shell files listed | **Enforced** | `bad_utf8` fails on `n == 0`, called once per file type so one empty list cannot hide behind the other. |
 | `steps.sh` and the moved suites | No step files; no step ran | **Enforced** | Exit 1 on "no steps found" and when none ran; `steps-selftest.sh` asserts it. |
 | Fixture suites (`leak-check.sh`, `bug-hunter-recipe.sh`, `steps-selftest.sh` in `scripts/tests/`) | Zero cases passed | **Enforced** | Each ends `[ "$fail" -eq 0 ] && [ "$pass" -gt 0 ]`. |
-| shellcheck job | A glob that matches nothing | **Enforced, untested** | An unmatched glob reaches shellcheck as a literal path, which exits 2 (*ran*, shellcheck 0.9.0). |
-| PSScriptAnalyzer job | A file in its fixed list goes missing; a new `.ps1` not on the list | **Partial** (Enforced, untested) | A missing path should fail the job: Actions runs `pwsh` steps with `$ErrorActionPreference = 'stop'` (not tested here). A new `.ps1` file is never linted, because the list is two fixed paths. |
+| shellcheck job | A linter that flags nothing, or stops flagging; a glob that matches nothing | **Partial** (Enforced; the glob case Enforced, untested) | `scripts/tests/shellcheck-canary.sh` runs before the lint: a known-bad file must be refused naming SC2086 and a known-good one must pass, each failure with its own message. `SHELLCHECK=<file>` points it at a stub, to check the canary itself (no stub is stored or run by CI). The lint step unsets `SHELLCHECK_OPTS`, as the canary does, so the variable cannot mute the lint behind a green canary. An unmatched glob reaches shellcheck as a literal path, which exits 2 (*ran*, shellcheck 0.9.0). Not covered: only that one rule is proven; and the canary passes `--norc` while the lint does not, so an rc file that silenced the lint would not be seen. |
+| PSScriptAnalyzer job | An analyzer that flags nothing, or stops flagging; a file with a syntax error; no paths, or a listed file goes missing; a new `.ps1` not on the list | **Partial** (Enforced) | `scripts/tests/psscriptanalyzer-canary.ps1` runs `scripts/psscriptanalyzer-lint.ps1`, the script the lint step runs: a known-bad file between two good ones must be refused naming the rule, a good file alone must pass, a file with a syntax error must fail, and no paths or a missing path must be refused with exit 2, each failure with its own message. `PSSA_LINT=<copy.ps1>` points it at a mutant (none is stored or run by CI). The lint script passes `-Settings @{}`, so a settings file beside a linted file is not discovered. Not covered: only that one rule is proven; and a new `.ps1` is never linted, because the list is fixed paths ([#56](https://github.com/JulesNsenda/claude-workflow/issues/56)). |
 
 ## What this means for #42
 

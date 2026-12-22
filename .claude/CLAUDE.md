@@ -34,7 +34,10 @@ Everything below runs from the repo root.
 # holds the disables its moved steps need, each with its reason. The rule for them (and the review
 # convention, not a CI check, that a step added later lints clean without them) is in the header of
 # scripts/tests/steps.sh
-shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+# CI's runner shellcheck is the authoritative one: a distro shellcheck (e.g. 0.9.0) can report more or
+# fewer findings. `pip install shellcheck-py` (0.12.0 at time of writing) reproduces CI.
+env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+bash scripts/tests/shellcheck-canary.sh    # shellcheck can still fail (CI runs it before the lint); SHELLCHECK=<file> points it at a stub
 
 # Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= point one at a mutant)
 bash scripts/tests/leak-check.sh
@@ -97,7 +100,9 @@ bash scripts/leak-check.sh
 
 ```powershell
 .\install.ps1 -DryRun           # Windows
-$r = foreach ($f in './install.ps1', './scripts/settings-drift.ps1') { Invoke-ScriptAnalyzer -Path $f -Severity Error, Warning }; $r   # what CI's PSScriptAnalyzer job runs (both files)
+# PSScriptAnalyzer (needs pwsh 7 and the module): the canary, then what CI's PSScriptAnalyzer job lints (a new .ps1 joins the list)
+pwsh -NoProfile -File scripts/tests/psscriptanalyzer-canary.ps1   # the lint can still fail; PSSA_LINT=<copy.ps1> points it at a mutant
+pwsh -NoProfile -File scripts/psscriptanalyzer-lint.ps1 ./install.ps1 ./scripts/settings-drift.ps1 ./scripts/psscriptanalyzer-lint.ps1 ./scripts/tests/psscriptanalyzer-canary.ps1
 ```
 
 **Running "a single test."** A moved suite runs one step with
@@ -120,7 +125,11 @@ REF_CHECK_ALLOW_UNTRACKED=1 sh scripts/ref-check.sh /tmp/ref-fixture
 the step files in `scripts/tests/*.d/` and `steps.sh`, so read an untrusted
 PR's suites before running them locally: every CI job that runs a `scripts/tests/`
 suite checks out with `persist-credentials: false`, while a local run has your
-whole environment.
+whole environment. The same holds for `scripts/psscriptanalyzer-lint.ps1` and
+`scripts/tests/psscriptanalyzer-canary.ps1`. PSScriptAnalyzer also discovers a
+`PSScriptAnalyzerSettings.psd1` beside a linted file, which can exclude rules or
+run `CustomRulePath` code: the lint script turns that off with `-Settings @{}`,
+a bare `Invoke-ScriptAnalyzer -Path` on an untrusted tree does not.
 
 **What a local suite run trusts.** The shell that starts it; the full boundary is in
 the header of `scripts/tests/steps.sh`. For a run as clean as CI's, start it from a

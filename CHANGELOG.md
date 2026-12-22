@@ -21,6 +21,25 @@ Minor: rules and report fields added for #42, and `plan-gates` fix loops
 bounded; nothing renamed. The full-gear trigger, one `plan-gates` step and the
 fix-loop acceptance rule are replaced (see Changed and Removed).
 
+### Added
+
+- **The two linters CI runs now prove they can still fail** (#48). shellcheck
+  comes with the runner image, and so does PSScriptAnalyzer (1.25.0 on the
+  ubuntu 26.04 image 20261214), which the job upgrades from PSGallery only when
+  the gallery is newer. Both are unpinned, so either can change with no commit
+  here, and one that stopped flagging looks the same as a clean tree.
+  `scripts/tests/shellcheck-canary.sh` and
+  `scripts/tests/psscriptanalyzer-canary.ps1` run before their job's lint: a
+  known-bad file must be refused naming the rule, and a known-good one must
+  pass. The PowerShell verdict moved from inline in `ci.yml` to
+  `scripts/psscriptanalyzer-lint.ps1`, so the canary exercises the code the
+  real lint runs. A `.ps1` file with a syntax error, which used to pass, now
+  fails the lint: parse errors are a severity of their own and were filtered
+  out. The lint also ignores a `PSScriptAnalyzerSettings.psd1` beside a linted
+  file and reads a bracketed file name literally, and the shellcheck step unsets
+  `SHELLCHECK_OPTS`. The PowerShell job also lints the two new `.ps1` files,
+  prints the module version that loads and checks out without credentials.
+
 ### Changed
 
 - **`plan-gates` fix loops now converge.** A run on one shell script went five
