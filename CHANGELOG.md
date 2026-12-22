@@ -71,7 +71,33 @@ step replaced (see Removed).
   `LEAK_CHECK_REPO=<path>` naming it. Every counted file is searched: the
   index as well as the work tree, so a tracked file deleted locally or left
   out of a sparse checkout is no longer skipped. A `git grep` match that names
-  no file is an error too. New fixtures for each, verified by mutation.
+  no file is an error too, and so is an index entry whose object cannot be read
+  (it used to read as "no match"; a git warning on stderr is not an error). The
+  repo is identified by its git common dir, not its work-tree path, so a run
+  from a linked worktree of the same repo (and a pre-commit hook there) scans
+  that worktree; a submodule or any other repo is refused. `LEAK_CHECK_REPO`
+  names a tree on purpose, so the run must be from that very tree (and that
+  tree's own repo): a sibling worktree is refused too, as is a repo whose
+  `core.worktree` points at it. The caller's git environment (`GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_LITERAL_PATHSPECS`, ...) has no effect on what is
+  scanned, except as described next, and `git replace` objects are not
+  followed; `GIT_CONFIG*` and the transport variables are kept, and trace
+  output and a configured `core.fsmonitor` hook no longer count as errors. A
+  `GIT_DIR` or `GIT_COMMON_DIR` that names another repo than the current
+  directory's, or a `GIT_WORK_TREE` that names another tree, is refused. That
+  also refuses layouts with no discoverable `.git` (vcsh, a bare
+  `--git-dir`/`--work-tree` dotfiles setup): unsupported, with no workaround, and
+  a narrowing against 2.4.0, which scanned them. To scan another repo, run from
+  it with `LEAK_CHECK_REPO=<path>` naming it. A pre-commit hook's temporary
+  index (`GIT_INDEX_FILE`, resolved as git resolves it, with
+  `GIT_OBJECT_DIRECTORY` and the alternates) is read, as an extra pass. It must
+  name a file; a relative one with `GIT_DIR` set is refused when the hook runs
+  anywhere but the top of the work tree (git reads it from the current
+  directory there, so the hook and the commit could read different files); a
+  newline in either variable is refused; so is a hook that changes into a
+  subdirectory when git gave it `GIT_WORK_TREE` (as `git --work-tree=<dir>
+  commit` does) or a relative `GIT_DIR`. A tracked-file list that cannot be
+  read is refused. New fixtures for each, verified by mutation.
 
 ## [2.4.0] - 2026-12-10
 

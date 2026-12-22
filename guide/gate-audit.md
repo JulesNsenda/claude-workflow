@@ -14,7 +14,11 @@ was read from, so a row can be re-checked when that text changes. Claims marked
 
 Regraded on 2026-12-18 at `f778171` (on the #42 branch), after the
 instruction-level fixes for #42 landed. Only the rows those fixes touched
-changed; the rest still read as audited on 2026-12-16.
+changed; the rest still read as audited on 2026-12-16. The `leak-check.sh` rows
+were regraded again on 2026-12-19, at the commit that adds this sentence (the
+leak-check repo-identity work, context in
+[PR #53](https://github.com/JulesNsenda/claude-workflow/pull/53)): the one row
+became two.
 
 **Grades.**
 
@@ -63,7 +67,8 @@ are listed here so the choice is visible and can be revisited.
 
 | Check | Zero work looks like | Grade | Where |
 |---|---|---|---|
-| `leak-check.sh` | Empty blocklist; `git grep` error; wrong repo; no tracked files; a match naming no file | **Enforced** | Exit 2 for each, with its own fixture in `scripts/tests/leak-check.sh` (#41). Every run prints its counts: "clean (N files, M patterns)". |
+| `leak-check.sh` · refusals | Empty blocklist; `git grep` error; wrong repo; no tracked files; a match naming no file (#41); and, with the repo-identity work: a sibling worktree named by `LEAK_CHECK_REPO`; a submodule or other repo; a caller's `GIT_DIR` / `GIT_COMMON_DIR` naming another repo, `GIT_WORK_TREE` naming another tree, or any of them naming no repo; a repo whose `core.worktree` points at the named tree; an index entry git cannot read; a hook's `GIT_INDEX_FILE` that names no file, holds a newline, or is relative with `GIT_DIR` set outside the top of the work tree; a hook run from a subdirectory with `GIT_WORK_TREE` or a relative `GIT_DIR`; a tracked-file list it cannot get | **Enforced** | Exit 2 for each; `scripts/tests/leak-check.sh` has a case for each refusal asserting its own message. Every run prints its counts: "clean (N files, M patterns)". |
+| `leak-check.sh` · caller git env, replace objects | `GIT_LITERAL_PATHSPECS`, a narrowing `GIT_INDEX_FILE`, a `git replace` object hiding a blob, trace output or a `core.fsmonitor` hook writing to stderr, a caller's other `GIT_*` variables | **Enforced** | No effect on what is scanned, except refused (the three variables above) or read (a hook's temporary `GIT_INDEX_FILE`, as an extra, additive pass that keeps only the variables locating the index and objects): the git environment is cleared (`GIT_CONFIG*` and the transport variables kept), `GIT_NO_REPLACE_OBJECTS` is set, trace output is switched off and `core.fsmonitor` is overridden. `scripts/tests/leak-check.sh` has a case for each category, including the hook cases. |
 | `leak-check.sh` · no blocklist | The blocklist file is absent, including a mistyped `LEAK_BLOCKLIST_FILE` | **No** (by design) | Exit 0 with "no blocklist at … — skipping", and the no-blocklist fixture asserts that as a pass. Open question for #42: exit 2 when `LEAK_BLOCKLIST_FILE` is set explicitly but names no file. |
 | CI leak job · secret unset | `LEAK_BLOCKLIST` not set (forks, PRs without secrets) | **No** (by design) | The real-scan step exits 0 with a `::notice::` (`ci.yml`, the leak guard job). Fail-open for outsiders is documented there; the fixture step before it still runs. |
 | `ref-check.sh` | No agents or skills found; no tokens extracted; no tokens classified; no README or guide links | **Enforced** | Six zero floors at the end of the script ("refusing to report a false clean pass"), fixtures in `scripts/tests/ref-check.d/`. It reads tracked files only, so a new untracked page is not checked by a local run until it is committed. |
