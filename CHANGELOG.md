@@ -17,9 +17,43 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
-Minor: rules and report fields added for #42, and `plan-gates` fix loops
-bounded; nothing renamed. The full-gear trigger, one `plan-gates` step and the
+Minor: rules and report fields added for #42, `plan-gates` fix loops bounded,
+and for #48 two linter canaries and a weekly smoke run that files an issue when
+it fails; nothing renamed. The full-gear trigger, one `plan-gates` step and the
 fix-loop acceptance rule are replaced (see Changed and Removed).
+
+### Added
+
+- **The two linters CI runs now prove they can still fail** (#48). shellcheck
+  comes with the runner image, and so does PSScriptAnalyzer (1.25.0 on the
+  ubuntu 26.04 image 20261214), which the job upgrades from PSGallery only when
+  the gallery is newer. Both are unpinned, so either can change with no commit
+  here, and one that stopped flagging looks the same as a clean tree.
+  `scripts/tests/shellcheck-canary.sh` and
+  `scripts/tests/psscriptanalyzer-canary.ps1` run before their job's lint: a
+  known-bad file must be refused naming the rule, and a known-good one must
+  pass. The PowerShell verdict moved from inline in `ci.yml` to
+  `scripts/psscriptanalyzer-lint.ps1`, so the canary exercises the code the
+  real lint runs. A `.ps1` file with a syntax error, which used to pass, now
+  fails the lint: parse errors are a severity of their own and were filtered
+  out. The lint also ignores a `PSScriptAnalyzerSettings.psd1` beside a linted
+  file and reads a bracketed file name literally, and the shellcheck step unsets
+  `SHELLCHECK_OPTS`. The PowerShell job also lints the two new `.ps1` files,
+  prints the module version that loads and checks out without credentials.
+- **Every CI check now runs weekly, with no commit** (#48).
+  `.github/workflows/smoke.yml` calls `ci.yml`, which gains a `workflow_call`
+  trigger, on Mondays, on dispatch, and on a pull request that touches a
+  workflow. The run is red unless the called CI run succeeded and the leak job
+  scanned (a pull request may report a skip): that job skips an empty
+  `LEAK_BLOCKLIST` secret and passes, so `ci.yml` now returns a `leak_scanned`
+  output. A scheduled or dispatched run that fails opens an issue titled
+  `Scheduled smoke run failed` (with the ref, off `main`) or comments on it,
+  and the next pass closes it; a pass whose ref has moved on closes nothing,
+  and a failed issue call turns the run red. The verdict step, the issue step
+  and the leak job's scan step have
+  fixtures, `scripts/tests/smoke-verdict.sh`, in a CI job of their own.
+  `guide/maintaining.md` says what an operator does, and the smoke run row of
+  `guide/gate-audit.md` what it does not cover.
 
 ### Changed
 

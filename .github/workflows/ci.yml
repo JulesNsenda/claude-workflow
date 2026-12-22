@@ -21,6 +21,45 @@ on:
     # write` step — must account for that.
     tags: ['*']
   pull_request:
+  # For smoke.yml (#48): the same jobs, fixtures and canaries included, with no
+  # copy of them to drift.
+  #
+  # NOTE: so every job here also runs as a called workflow from smoke.yml:
+  # weekly, on dispatch, and on PRs that touch a workflow. The event and the ref
+  # are then the caller's, and anything added here must account for that too:
+  # - a job or step `if:` that is false, or `continue-on-error` on either, still
+  #   leaves the called run `success`, so smoke.yml reads a check that did not
+  #   run, or failed, as passed;
+  # - a new `secrets.X` must be declared under workflow_call AND passed by
+  #   smoke.yml's `ci` job, or it is empty in the called run, with no error;
+  # - a permission beyond `contents: read` must also be granted on smoke.yml's
+  #   `ci` job, or the smoke run fails at startup, before any job;
+  # - a `concurrency:` group here must not equal one in smoke.yml, or the two
+  #   cancel or hold each other: with cancel-in-progress the later run cancels
+  #   the other run's in-progress `ci` call or its `report` job.
+  #   `github.workflow` reads the caller's name in a called run, so a group
+  #   built from it is no longer this file's. smoke.yml's issue step says what a
+  #   red report files.
+  workflow_call:
+    secrets:
+      # Optional so that a caller that does not pass it still starts. `required`
+      # only checks that the caller passes the secret, not that it has a value,
+      # and a startup failure would leave no job to give a verdict; a missing or
+      # empty one shows in leak_scanned instead. smoke.yml, not this file,
+      # decides when that is a failure, so the push and PR behaviour of the leak
+      # job is unchanged. Rejected (#48): a `require_blocklist` input that makes
+      # the leak step fail on an empty secret (a caller that forgets the input
+      # skips green), and branching the leak step on the event name (cannot be
+      # observed before smoke.yml is on main). The output fails closed whatever
+      # breaks between the caller's secret and the scan.
+      LEAK_BLOCKLIST:
+        required: false
+    outputs:
+      leak_scanned:
+        description: >-
+          'true' when the leak job had a blocklist to scan with, 'false' when the
+          secret was empty; empty if the job never reached that step.
+        value: ${{ jobs.leak-check.outputs.scanned }}
 
 permissions:
   contents: read
@@ -29,6 +68,8 @@ jobs:
   leak-check:
     name: Leak guard (no private strings)
     runs-on: ubuntu-latest
+    outputs:
+      scanned: ${{ steps.scan.outputs.scanned }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,18 +80,27 @@ jobs:
         # prove that a git grep error is never reported as "clean".
         run: bash scripts/tests/leak-check.sh
       - name: Grep tracked files against the private blocklist
+        id: scan
         env:
           # One extended regex per line. Lives in repo settings, NOT in the
           # tree — the blocklist names exactly what must never appear here.
           # Absent on forks/PRs without secrets: the job skips (fail-open for
           # outsiders; the owner's pushes are the vector that matters).
           BLOCKLIST: ${{ secrets.LEAK_BLOCKLIST }}
+        # `scanned` becomes the workflow_call output leak_scanned, which
+        # smoke.yml's verdict reads: a skip below succeeds, so the job's result
+        # cannot tell a scan from no scan. It is written before the scan, so a
+        # hit or a refusal (the job red with its own message) does not also read
+        # as "no blocklist". scripts/tests/smoke-verdict.sh runs this block with
+        # a stub scanner, and finds it by `id: scan`.
         run: |
           if [ -z "$BLOCKLIST" ]; then
+            echo "scanned=false" >> "$GITHUB_OUTPUT"
             echo "::notice::LEAK_BLOCKLIST secret not set - leak guard skipped. Set it under Settings > Secrets and variables > Actions."
             exit 0
           fi
           printf '%s\n' "$BLOCKLIST" > "$RUNNER_TEMP/blocklist.txt"
+          echo "scanned=true" >> "$GITHUB_OUTPUT"
           bash scripts/leak-check.sh "$RUNNER_TEMP/blocklist.txt"
       - name: Every tracked Markdown file and shell script must be valid UTF-8
         run: |
@@ -212,6 +262,22 @@ jobs:
         # on Linux (more on Windows, where the junction cases bite).
         run: bash scripts/tests/bug-hunter-recipe.sh
 
+  smoke-verdict:
+    name: smoke-verdict.sh (fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Run the fixtures against smoke.yml's report job and the leak scan step
+        # smoke.yml's verdict and issue steps have branches that a healthy week
+        # never takes; here the shipped blocks run against each result, output,
+        # event and canned issue list (a stub `gh`), and the leak job's
+        # `scanned` record against a stub scanner, on every push and PR.
+        run: bash scripts/tests/smoke-verdict.sh
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -220,8 +286,18 @@ jobs:
         with:
           # The job runs PR code; it needs no token in .git/config.
           persist-credentials: false
+      - name: Prove shellcheck can still fail (canary)
+        # The runner image's shellcheck is unpinned: one that stopped flagging
+        # would leave the lint below green. The canary asserts it refuses a
+        # known-bad file, naming the rule, and passes a clean one.
+        run: bash scripts/tests/shellcheck-canary.sh
       - name: Lint shell scripts
-        run: shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+        # scripts/tests/shellcheck-canary.sh mirrors these flags, and
+        # .claude/CLAUDE.md (Commands) has a copy of this command, so change them
+        # together. No SHELLCHECK_OPTS: the canary unsets it, so one set here
+        # could mute a rule while the canary stayed green. For the same reason no
+        # -S / --severity above info: SC2086, the rule the canary proves, is info.
+        run: env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
 
   run-stats:
     name: run-stats.sh smoke test
@@ -712,15 +788,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Lint install.ps1 and settings-drift.ps1 (errors fail; warnings reported)
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Install PSScriptAnalyzer
+        # Unpinned on purpose: the canary below catches a release that stops
+        # flagging, which a pin would only hide. The runner image already has the
+        # module (1.25.0 on the ubuntu 26.04 image 20261214). Install-Module
+        # upgrades from PSGallery only when the gallery has a newer one; its
+        # "currently in use" warning is that no-op. The first PSModulePath match
+        # is what loads, and its version is echoed so a changed verdict can be
+        # read against the module it ran on.
         shell: pwsh
         run: |
           Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
-          $results = foreach ($f in './install.ps1', './scripts/settings-drift.ps1') {
-            Invoke-ScriptAnalyzer -Path $f -Severity Error, Warning
-          }
-          if ($results) { $results | Format-Table -AutoSize | Out-String | Write-Host }
-          if ($results | Where-Object Severity -eq 'Error') { exit 1 }
+          Write-Host "PSScriptAnalyzer loads: $((Get-Command Invoke-ScriptAnalyzer).Version)"
+      - name: Prove the lint can still fail (canary)
+        # A linter that silently stopped flagging looks like a clean tree. The
+        # canary runs the lint script below on inputs it must refuse or pass.
+        shell: pwsh
+        run: pwsh -NoProfile -File ./scripts/tests/psscriptanalyzer-canary.ps1
+      - name: Lint the PowerShell scripts (errors and parse errors fail; warnings reported)
+        # The verdict lives in the script, so the canary exercises the same code.
+        # Invoked as a child `pwsh -File`, as the canary invokes it. A new .ps1
+        # must be added to this list, and to its copy in .claude/CLAUDE.md
+        # (Commands).
+        shell: pwsh
+        run: pwsh -NoProfile -File ./scripts/psscriptanalyzer-lint.ps1 ./install.ps1 ./scripts/settings-drift.ps1 ./scripts/psscriptanalyzer-lint.ps1 ./scripts/tests/psscriptanalyzer-canary.ps1
 
   settings-drift:
     name: settings-drift.sh (fixtures + installer wiring)
