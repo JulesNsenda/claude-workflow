@@ -120,7 +120,14 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   newline in either variable is refused; so is a hook that changes into a
   subdirectory when git gave it `GIT_WORK_TREE` (as `git --work-tree=<dir>
   commit` does) or a relative `GIT_DIR`. A tracked-file list that cannot be
-  read is refused. New fixtures for each, verified by mutation.
+  read is refused. Reached through a symlink (a hook, a `PATH` entry), the
+  script now names the repo of its target, not of the link, which it used to
+  refuse as "not inside a git work tree" (a link inside another project to
+  this clone's guard is now refused as the wrong repo: copy the script there,
+  or set `LEAK_CHECK_REPO`); a newline in the link's path or target, a symlink loop past 64 hops or an
+  unreadable link is refused, and so is a run fed on stdin (`bash <
+  leak-check.sh`), which used to stop on a bash "unbound variable" error. New
+  fixtures for each, verified by mutation.
 
 ## [2.4.0] - 2026-12-10
 

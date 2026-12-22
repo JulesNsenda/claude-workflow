@@ -274,9 +274,42 @@ if [[ -n "${LEAK_CHECK_REPO:-}" ]]; then
     echo "leak-check: LEAK_CHECK_REPO=$LEAK_CHECK_REPO is not inside a git work tree, so nothing was checked — not a clean result." >&2
     exit 2
   fi
-elif ! ids want "$(dirname -- "${BASH_SOURCE[0]}")"; then
-  echo "leak-check: this script is not inside a git work tree, so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan." >&2
-  exit 2
+else
+  # The script's own file, or nothing: fed on stdin (`bash < leak-check.sh`)
+  # BASH_SOURCE is empty, and set -u would stop the run with a bash error.
+  src=${BASH_SOURCE[0]:-}
+  if [[ -z "$src" || ! -f "$src" ]]; then
+    echo "leak-check: cannot find this script's own file (run from stdin?), so it cannot tell which repo it should scan — nothing was checked. Run it as a file, or set LEAK_CHECK_REPO to the repo to scan." >&2
+    exit 2
+  fi
+  # A symlink to the guard (a hook, a PATH entry) names the repo of its
+  # target, not of the link. readlink without -f (old macOS lacks it); a
+  # relative target is joined to the link's physical directory. 64 hops is
+  # above every OS limit (Linux 40, macOS 32), so only a loop reaches it.
+  # A newline in a path is refused, never read: $(...) strips trailing
+  # newlines, so `dir/lc<NL>` would resolve as `dir/lc`, another file.
+  nl="leak-check: a newline in the path to this script, so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan."
+  if [[ "$src" == *$'\n'* ]]; then echo "$nl" >&2; exit 2; fi
+  hops=0
+  while [[ -L "$src" ]]; do
+    if (( ++hops > 64 )); then
+      echo "leak-check: more than 64 symlinks lead to this script (a loop?), so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan." >&2
+      exit 2
+    fi
+    t=$(readlink -- "$src" && echo .) || t=''
+    t=${t%.}; t=${t%$'\n'}
+    if [[ "$t" == *$'\n'* ]]; then echo "$nl" >&2; exit 2; fi
+    if [[ -z "$t" ]]; then
+      echo "leak-check: cannot read the symlink $src that leads to this script, so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan." >&2
+      exit 2
+    fi
+    if [[ "$t" != /* ]]; then t="$(cd -P -- "$(dirname -- "$src")" && pwd -P)/$t"; fi
+    src=$t
+  done
+  if ! ids want "$(dirname -- "$src")"; then
+    echo "leak-check: this script is not inside a git work tree, so it cannot tell which repo it should scan — nothing was checked. Set LEAK_CHECK_REPO to the repo to scan." >&2
+    exit 2
+  fi
 fi
 # The caller's GIT_DIR / GIT_COMMON_DIR / GIT_WORK_TREE must have named the repo
 # and the tree discovery finds: the git dir, the common dir (a per-worktree

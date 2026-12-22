@@ -56,6 +56,12 @@
 #   M27 any stderr is an error (even a hit's)
 #   M53 (msg) BLOCKED heading reworded; M54 (msg) the "matches not shown" line
 #   reworded; M55 (msg) a mktemp failure reported without its message
+#   M56 BASH_SOURCE's own directory used, symlinks not resolved; M57 (msg) no
+#   64-hop cap (the suite's timeout stops it); M58 (msg) no stdin check;
+#   M59 (msg) an unreadable link not refused; M60 a relative link target
+#   joined to the cwd, not to the link's directory; M61 (msg) the regular-file
+#   test dropped; M62 (msg) a newline in a link target not refused; M63 (msg) the
+#   same, in the path the script was run by
 #   M28 relative common dir not resolved from the directory git ran in
 #   M29 a hit beside a non-warning stderr line becomes an error
 # Retired, with the code they mutated: M8 (the cwd-git-dir vs top check) and M34
@@ -207,6 +213,57 @@ script="$repo/tools/leak-check.sh" LEAK_CHECK_REPO='' expect wrong-repo-default 
 # the same, with the script found on PATH by its bare name: $0 is then just
 # "leak-check.sh", so the script's own location must come from BASH_SOURCE
 PATH="$repo/tools:$PATH" script=leak-check.sh LEAK_CHECK_REPO='' expect wrong-repo-via-path 2 "but the repo to scan is $(cd "$repo" && pwd -P) — nothing was checked"
+
+# The script reached through a symlink (a hook, a PATH entry) names the repo of
+# its target, not of the link: the links live outside every repo, in $F/links.
+mkdir -p "$F/links"
+ln -s "$repo/tools/leak-check.sh" "$F/links/lc.sh"
+ln -s lc.sh "$F/links/lc2.sh"
+cwd=$repo
+# [symlink-outside-repo — new: fails on 883f6bd (it looks beside the link); mutants that fail it: M56]
+script="$F/links/lc.sh" LEAK_CHECK_REPO='' expect symlink-outside-repo 1 "leaky.txt" "S3CRET-VALUE-42"
+cwd=$other
+# [symlink-relative-chain-names-target-repo — new: fails on 883f6bd; mutants that fail it: M56, M60]
+script="$F/links/lc2.sh" LEAK_CHECK_REPO='' expect symlink-relative-chain-names-target-repo 2 "but the repo to scan is $(cd "$repo" && pwd -P) — nothing was checked"
+# A fake readlink: "self" answers with the link itself (a loop no OS would run,
+# so the only way to reach the 64-hop cap), "fail" answers nothing.
+mkdir -p "$F/rl"
+cat > "$F/rl/readlink" <<'RL'
+#!/bin/sh
+# called as: readlink -- PATH
+[ "$FAKE_READLINK" = self ] && { printf '%s\n' "$2"; exit 0; }
+exit 1
+RL
+chmod +x "$F/rl/readlink"
+cwd=$repo
+# [symlink-hop-cap — new: fails on 883f6bd; mutants that fail it: M56, M57]
+runner=(timeout 60)
+FAKE_READLINK=self PATH="$F/rl:$PATH" script="$F/links/lc.sh" LEAK_CHECK_REPO='' \
+  expect symlink-hop-cap 2 "more than 64 symlinks lead to this script" "S3CRET-VALUE-42"
+runner=()
+# [symlink-unreadable — new: fails on 883f6bd; mutants that fail it: M56, M59]
+FAKE_READLINK=fail PATH="$F/rl:$PATH" script="$F/links/lc.sh" LEAK_CHECK_REPO='' \
+  expect symlink-unreadable 2 "cannot read the symlink $F/links/lc.sh" "S3CRET-VALUE-42"
+# Fed on stdin there is no file at all: its own refusal, not a bash error.
+# [stdin-refused — new: fails on 883f6bd (exit 1, unbound variable); mutants that fail it: M58]
+# shellcheck disable=SC2016 # $1/$2 are the inner sh's arguments
+runner=(sh -c 'shift; exec bash -s "$2" < "$1"' x)
+LEAK_CHECK_REPO='' expect stdin-refused 2 "cannot find this script's own file" "S3CRET-VALUE-42"
+runner=()
+# Run from a pipe (process substitution): a name, but no regular file.
+# [non-regular-file-refused — new: fails on 883f6bd; mutants that fail it: M58, M61]
+# shellcheck disable=SC2016 # $1/$2 are the inner bash's arguments
+runner=(bash -c 'shift; exec bash <(cat "$1") "$2"' x)
+LEAK_CHECK_REPO='' expect non-regular-file-refused 2 "cannot find this script's own file" "S3CRET-VALUE-42"
+runner=()
+# A link target ending in a newline names another file than the one run.
+# [symlink-target-newline — new: fails on 883f6bd; mutants that fail it: M56, M62]
+cp "$repo/tools/leak-check.sh" "$F/links/nl-target"
+mv "$F/links/nl-target" "$F/links/lc"$'\n'
+ln -s "$F/links/lc"$'\n' "$F/links/to-nl.sh"
+script="$F/links/to-nl.sh" LEAK_CHECK_REPO='' expect symlink-target-newline 2 "a newline in the path to this script" "S3CRET-VALUE-42"
+# [script-path-newline — new: fails on 883f6bd; mutants that fail it: M63]
+script="$F/links/lc"$'\n' LEAK_CHECK_REPO='' expect script-path-newline 2 "a newline in the path to this script" "S3CRET-VALUE-42"
 
 # --- which repo is "this repo": identity by git common dir, in a clean git env ---
 # Every case below carries a measured label (see the header).
