@@ -24,8 +24,9 @@ Windows drift job is a two-leg matrix, Windows PowerShell 5.1 and PowerShell 7,
 and its steps are PowerShell).
 `.github/workflows/smoke.yml` is two: it calls `ci.yml` weekly, on dispatch and
 on PRs that touch a workflow, and gives the verdict, red unless that call
-succeeded and (except on a PR) the leak job had a blocklist. Read the comment
-above `workflow_call:` in `ci.yml` before adding a job `if:`, a secret, a
+succeeded and the leak job scanned (a PR may report a skip). A scheduled or
+dispatched run also keeps a failure issue per ref: opened or commented on when
+red, closed when green. Read the comment above `workflow_call:` in `ci.yml` before adding a job `if:`, a secret, a
 permission or a `concurrency:` group there.
 The leak guard's, the `bug-hunter` recipe's and the smoke verdict's fixtures are
 their own `scripts/tests/*.sh` suites, where shellcheck can see them. Of the
@@ -50,7 +51,7 @@ bash scripts/tests/shellcheck-canary.sh    # shellcheck can still fail (CI runs 
 # Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= / SMOKE_YML= / CI_YML= point one at a mutant)
 bash scripts/tests/leak-check.sh
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
-bash scripts/tests/smoke-verdict.sh         # tests smoke.yml's verdict step and ci.yml's leak scan step as shipped
+bash scripts/tests/smoke-verdict.sh         # tests smoke.yml's verdict and issue steps and ci.yml's leak scan step as shipped (needs jq and sha256sum)
 bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
 bash scripts/tests/version-check.sh         # the version-check fixtures, one file per CI step it replaced (scripts/tests/version-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
 bash scripts/tests/run-stats.sh             # the run-stats fixtures, one file per CI step it replaced (scripts/tests/run-stats.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
@@ -136,7 +137,8 @@ PR's suites before running them locally: every CI job that runs a `scripts/tests
 suite checks out with `persist-credentials: false`, while a local run has your
 whole environment. The smoke verdict suite runs shell taken from
 `.github/workflows/smoke.yml` and `.github/workflows/ci.yml`, so read those
-files too. The same holds for
+files too: its `gh` is a stub found first on `PATH`, not a sandbox, and a block
+can still reach your real `gh` and its credentials. The same holds for
 `scripts/psscriptanalyzer-lint.ps1` and
 `scripts/tests/psscriptanalyzer-canary.ps1`. PSScriptAnalyzer also discovers a
 `PSScriptAnalyzerSettings.psd1` beside a linted file, which can exclude rules or

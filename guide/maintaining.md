@@ -82,23 +82,55 @@ calls `ci.yml`, so every job there runs, fixtures and canaries included. ("Smoke
 here is this workflow, not the run-stats smoke test job above.)
 
 - weekly, Mondays at 05:17 UTC, on the tip of `main`;
-- by hand from the Actions tab or with `gh workflow run smoke.yml`, on a branch
-  you pick (only once the file is on `main`);
+- by hand from the Actions tab or with `gh workflow run smoke.yml`, on any
+  branch or tag (only once the file is on `main`);
 - on a pull request that touches `.github/workflows/`, so that an edit breaking
   only the call (`workflow_call` removed, a permission wider than the caller
   grants, a secret passed that `ci.yml` does not declare) is tried on the PR
-  that makes it. Such a PR runs the CI jobs twice. A broken call is a
-  startup_failure run in the Actions tab, and GitHub notifies whoever pushed
-  the commit, if their Actions notifications are on: it adds no red check to the
-  PR and does not block a merge, so look for it before merging a workflow change.
+  that makes it. Such a PR runs the CI jobs twice. A broken call shows as a
+  failed run named after the workflow file, with no jobs, in the Actions tab: it
+  adds no red check to the PR and does not block a merge, so look for it before
+  merging a workflow change. GitHub may notify whoever pushed the commit,
+  depending on their notification settings; that was not observed here.
 
-The run is red unless the called CI run succeeded and, on anything but a pull
-request, the leak job reported that it had a blocklist to scan with. A push run
-skips the leak scan with a notice when the secret is empty, which is right for a
-fork and wrong for the weekly check; a pull request still passes, since a fork
-has no secrets. The verdict is the run's own status, shown in the Actions tab.
-The CI badge in the README reports `ci.yml`'s own runs, not these. The verdict
-step and the leak job's scan step have fixtures of their own,
+The run is red unless the called CI run succeeded and the leak job scanned (a
+pull request may report a skip, since a fork has no secrets). A push run skips
+the leak scan with a notice when the secret is empty, which is right for a fork
+and wrong for the weekly check. The verdict is the run's own status, shown in
+the Actions tab. The CI badge in the README reports `ci.yml`'s
+own runs, not these.
+
+**The failure issue.** So that a red run is seen without opening the Actions
+tab, a scheduled or dispatched run also keeps an issue (a pull request's run
+never touches one):
+
+- A failed run opens `Scheduled smoke run failed`, or comments on it if it is
+  open. The next passing run comments that it passed and closes it. Should
+  more than one such issue be open, each is commented on, and on a pass closed.
+- A run on any ref but `main`, such as a dispatch on a branch or a tag, has the
+  ref in its title, for example
+  `Scheduled smoke run failed (refs/heads/my-branch)`, and never touches
+  `main`'s. Only a passing run on the same ref closes it, so close one for a
+  deleted branch by hand.
+- Anything but a passing verdict counts as a failure. A dispatched run that you
+  cancel by hand therefore opens or comments too: close that issue by hand.
+  `gh run cancel --force <run-id>` skips `report` as well, but GitHub advises it
+  only for a run that a plain cancel does not stop (neither observed here).
+- A passing run whose commit is no longer the head of its ref, such as a re-run
+  of an old run or a run during which you pushed, closes nothing, so it cannot
+  close the issue of a ref that may still fail. A failing run is filed either
+  way, naming the commit it checked, and its log says that the ref has moved.
+  So re-running an old failed run may open an issue that the next passing run on
+  the ref closes.
+- Only open issues with that exact title that a workflow opened are touched. The
+  text gives the results, the ref, the commit and a link to the run, never
+  anything from a log.
+- If listing, opening, commenting on or closing an issue fails, the `report` job
+  fails, so a run whose verdict passed is red too. Its log says which call. The
+  same goes for reading the ref's head on a passing run, since a close must be
+  on the current head; a failing run is filed anyway, with a warning.
+
+The verdict step, the issue step and the leak job's scan step have fixtures,
 `bash scripts/tests/smoke-verdict.sh`, run by the CI job of the same name.
 
 What the smoke run does not cover is listed in one place, its row in
@@ -121,14 +153,18 @@ What the smoke run does not cover is listed in one place, its row in
   1. Write the new list to the default `~/.claude/leak-blocklist.txt`, outside
      the clone.
   2. Run `bash scripts/leak-check.sh` on an up-to-date `main`, on every branch
-     with an open PR from this repo (its runs get the secret), on any branch
-     you mean to dispatch on, and on any commit you will tag. The scan folds
+     with an open PR from this repo (its runs get the secret), on any branch or
+     tag you mean to dispatch on, and on any commit you will tag. The scan folds
      case by your locale and CI by its own, so a pattern with non-ASCII letters
      can differ between them (the encodings row in `gate-audit.md`).
   3. Push any fix first. Its diff is public and shows what was removed, so word
      the commit message neutrally. The string stays in history: only a history
-     rewrite truly removes it. Until the fix is pushed, don't re-run older CI
-     runs either: a re-run scans its old commit with the new list.
+     rewrite truly removes it. So once the secret has the new string, don't
+     re-run a CI or smoke run of any commit older than the fix, tags included:
+     a re-run scans its old commit with the new list.
+  4. Read the titles of the `Scheduled smoke run failed (…)` issues, open and
+     closed: they hold ref names, in public, and the scan does not read them.
+     Delete one that names the string; a retitle stays in the issue's history.
 
 ## Releases
 

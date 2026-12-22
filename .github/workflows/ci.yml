@@ -34,10 +34,12 @@ on:
   #   smoke.yml's `ci` job, or it is empty in the called run, with no error;
   # - a permission beyond `contents: read` must also be granted on smoke.yml's
   #   `ci` job, or the smoke run fails at startup, before any job;
-  # - a `concurrency:` group here must not equal one in smoke.yml, or GitHub
-  #   cancels the called run as a deadlock and the smoke run is red with `ci`
-  #   cancelled; `github.workflow` reads the caller's name in a called run, so a
-  #   group built from it is no longer this file's.
+  # - a `concurrency:` group here must not equal one in smoke.yml, or the two
+  #   cancel or hold each other: with cancel-in-progress the later run cancels
+  #   the other run's in-progress `ci` call or its `report` job.
+  #   `github.workflow` reads the caller's name in a called run, so a group
+  #   built from it is no longer this file's. smoke.yml's issue step says what a
+  #   red report files.
   workflow_call:
     secrets:
       # Optional so that a caller that does not pass it still starts. `required`
@@ -269,11 +271,11 @@ jobs:
         with:
           # The job runs PR code; it needs no token in .git/config.
           persist-credentials: false
-      - name: Run the fixtures against smoke.yml's verdict and the leak scan step
-        # smoke.yml's verdict has failing branches that a healthy week never
-        # takes; here the shipped block runs against each result, output and
-        # event, and the leak job's `scanned` record against a stub scanner, on
-        # every push and PR.
+      - name: Run the fixtures against smoke.yml's report job and the leak scan step
+        # smoke.yml's verdict and issue steps have branches that a healthy week
+        # never takes; here the shipped blocks run against each result, output,
+        # event and canned issue list (a stub `gh`), and the leak job's
+        # `scanned` record against a stub scanner, on every push and PR.
         run: bash scripts/tests/smoke-verdict.sh
 
   shellcheck:

@@ -17,8 +17,9 @@ and a clone reads the tag.
 
 ## [Unreleased]
 
-Minor: rules and report fields added for #42, and `plan-gates` fix loops
-bounded; nothing renamed. The full-gear trigger, one `plan-gates` step and the
+Minor: rules and report fields added for #42, `plan-gates` fix loops bounded,
+and for #48 two linter canaries and a weekly smoke run that files an issue when
+it fails; nothing renamed. The full-gear trigger, one `plan-gates` step and the
 fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Added
@@ -42,10 +43,14 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
 - **Every CI check now runs weekly, with no commit** (#48).
   `.github/workflows/smoke.yml` calls `ci.yml`, which gains a `workflow_call`
   trigger, on Mondays, on dispatch, and on a pull request that touches a
-  workflow. The run is red unless the called CI run succeeded and, on anything
-  but a pull request, unless the leak job reports that it had a blocklist: it
-  skips an empty `LEAK_BLOCKLIST` secret and passes, so `ci.yml` now returns a
-  `leak_scanned` output. The verdict step and the leak job's scan step have
+  workflow. The run is red unless the called CI run succeeded and the leak job
+  scanned (a pull request may report a skip): that job skips an empty
+  `LEAK_BLOCKLIST` secret and passes, so `ci.yml` now returns a `leak_scanned`
+  output. A scheduled or dispatched run that fails opens an issue titled
+  `Scheduled smoke run failed` (with the ref, off `main`) or comments on it,
+  and the next pass closes it; a pass whose ref has moved on closes nothing,
+  and a failed issue call turns the run red. The verdict step, the issue step
+  and the leak job's scan step have
   fixtures, `scripts/tests/smoke-verdict.sh`, in a CI job of their own.
   `guide/maintaining.md` says what an operator does, and the smoke run row of
   `guide/gate-audit.md` what it does not cover.

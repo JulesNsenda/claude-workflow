@@ -16,7 +16,7 @@ on:
     # Mondays 05:17 UTC. Off the hour on purpose: GitHub delays scheduled runs,
     # and can drop them, at busy times such as the start of an hour.
     - cron: '17 5 * * 1'
-  # By hand, on any branch. Only offered once this file is on main.
+  # By hand, on any branch or tag. Only offered once this file is on main.
   workflow_dispatch:
   # So that an edit which breaks only the scheduled call (workflow_call removed,
   # a permission wider than the caller's, a YAML error in this file) is tried on
@@ -54,12 +54,24 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # No checkout and no `uses:` step: the verdict runs nothing from the tree.
-    # ci.yml's smoke-verdict.sh (fixtures) job runs the block below on every
-    # push and PR. The suite finds it by `id: verdict` in this job and runs it
-    # alone, so it refuses what would change whether or how the runner runs it:
-    # `if:`, `continue-on-error:` or `shell:` on the step, and any job key
-    # outside its allowlist (a new one is added there too).
+    # For the issue step, and nothing else: `issues` to list and write them, and
+    # `contents` to read which commit the ref is at now. Naming permissions sets
+    # every other one to none.
+    permissions:
+      contents: read
+      issues: write
+    # One report at a time per ref, so two runs cannot both find no issue and
+    # both open one. No cancel-in-progress: a report part way through closing
+    # must finish. GitHub keeps one job waiting per group and cancels an older
+    # waiting one. ci.yml has no concurrency group; one added there must not
+    # equal this (its NOTE).
+    concurrency:
+      group: smoke-report-${{ github.ref }}
+    # No checkout and no `uses:` step: no action runs in a job that can write
+    # issues, and the only shell is these two blocks. Rejected: moving a block
+    # into a script, which would need that checkout. ci.yml's smoke-verdict.sh
+    # (fixtures) job runs both blocks on every push and PR; the header of
+    # scripts/tests/smoke-verdict.sh says what it holds this job to.
     steps:
       - name: ci must have succeeded, and scanned unless this is a pull request
         id: verdict
@@ -70,10 +82,12 @@ jobs:
         # read as passing. ci.yml's leak job skips with a notice, and succeeds,
         # when the secret is empty, which is right for a fork and wrong for the
         # owner's weekly run: it would read green with nothing scanned. So only
-        # exactly `true` counts, and only a pull_request (a fork's PR has no
-        # secrets) may do without it: every other event fails, the two used
-        # today and any trigger added later. Both are checked before exiting,
-        # each named. A failed called run may pass no outputs, so an empty value
+        # exactly `true` counts. Only a pull_request (a fork's PR has no secrets)
+        # may do without it, and only as exactly `false`, the leak job saying it
+        # skipped: every other event fails, the two used today and any trigger
+        # added later, and an empty value beside a successful `ci` fails on all
+        # of them, as a broken output. Both checks run before exiting, each
+        # named. A failed called run may pass no outputs, so an empty value
         # beside a failed `ci` is reported as unknown, not as a missing secret.
         # Branching in the body, never an `if:` (ci.yml's house rule): the step
         # always runs and logs what it decided.
@@ -86,7 +100,7 @@ jobs:
             if [ "$CI_RESULT" != success ] && [ -z "$LEAK_SCANNED" ]; then
               echo "::error::smoke: the leak scan result is unknown because ci did not succeed (leak_scanned is empty): fix ci first."
               rc=1
-            elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$LEAK_SCANNED" = false ]; then
               echo "::notice::smoke: the leak guard reported no scan on a pull_request run (a fork has no secrets); not a failure here."
             else
               echo "::error::smoke: the leak guard reported no scan (leak_scanned='$LEAK_SCANNED') on a $GITHUB_EVENT_NAME run. Set the LEAK_BLOCKLIST secret under Settings > Secrets and variables > Actions and check that smoke.yml's ci job passes it, or the runner dropped the output as masked: look for Skip output 'scanned' in the leak job's log."
@@ -95,3 +109,119 @@ jobs:
           fi
           if [ "$rc" -eq 0 ]; then echo "  ok — smoke passed (ci: $CI_RESULT, leak_scanned: '$LEAK_SCANNED')"; fi
           exit "$rc"
+      # The failure has to reach somebody who is not watching the Actions tab
+      # (#48): an issue stays open while the run on a ref is red, and the next
+      # green one closes it. This step reads the verdict's outcome and restates
+      # none of its rules. It cannot turn a red run green. When a call here
+      # fails on a green verdict the run goes red, on purpose, so that a broken
+      # issue path is seen before the week it is needed.
+      - name: open, comment on or close the failure issue
+        id: issue
+        # Also after a failed verdict, which is what it is for.
+        if: always()
+        # Named, so that GitHub adds pipefail to the shell's flags.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ steps.verdict.outcome }}
+          CI_RESULT: ${{ needs.ci.result }}
+          LEAK_SCANNED: ${{ needs.ci.outputs.leak_scanned }}
+        run: |
+          # An allowlist, so that pull_request and any trigger added later leave
+          # the issues alone. To try this step on a branch before the file is on
+          # main, where no dispatch is offered, a temporary commit adds push here
+          # together with its trigger.
+          case $GITHUB_EVENT_NAME in
+            schedule | workflow_dispatch) ;;
+            *) echo "smoke: a $GITHUB_EVENT_NAME run does not touch issues."; exit 0 ;;
+          esac
+          fail() { echo "::error::smoke: $1"; exit 1; }
+          # Only main has the plain title, so a run on a branch or a tag never
+          # comments on or closes main's issue.
+          title='Scheduled smoke run failed'
+          [ "$GITHUB_REF" = refs/heads/main ] || title="$title ($GITHUB_REF)"
+          # GitHub allows a title 256 characters (not measured here), and a
+          # longer one, refused or stored cut, would never be matched again. It
+          # is cut by characters, hence the locale: set in the block, since the
+          # suite pins the step's env:, because a shell in the C locale counts
+          # bytes and can cut a character in half. A cut title ends in a hash of
+          # the whole ref, so that two long refs do not share an issue.
+          LC_ALL=C.UTF-8
+          if [ "${#title}" -gt 256 ]; then
+            ref_hash=$(printf '%s' "$GITHUB_REF" | sha256sum)
+            title="${title:0:245} [${ref_hash:0:8}]"
+          fi
+          # A passing run whose commit is no longer the ref's head, a re-run or
+          # one overtaken by a push, says nothing about what the ref holds now,
+          # so it must not close the issue of a ref that may still fail. A
+          # failure is filed all the same: a ref that moves while every run is
+          # under way would otherwise never be reported. For the same reason a
+          # head that cannot be read stops only a pass, which needs it to close;
+          # a failure is filed with a warning.
+          # `commits/` is given the full ref, refs/heads/<branch> or
+          # refs/tags/<tag>, and answers with the commit, of an annotated tag
+          # too. Measured 2026-12-22: the REST docs' tags/<tag> form is refused
+          # (422) for an annotated tag. Encoded: what a URL reads as an escape
+          # or a fragment (% #), and braces, which gh fills in from a checkout
+          # this job does not have.
+          ref_path=${GITHUB_REF//\%/%25}
+          ref_path=${ref_path//\#/%23}
+          ref_path=${ref_path//\{/%7B}
+          ref_path=${ref_path//\}/%7D}
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ref_path" --jq .sha) || head=
+          if [[ ! $head =~ ^[0-9a-f]{40}$ ]]; then
+            if [ "$VERDICT" = success ]; then
+              fail "could not read the head of $GITHUB_REF, so no issue was touched."
+            fi
+            echo "::warning::smoke: could not read the head of $GITHUB_REF, so whether it has moved is unknown: the failure is filed all the same, naming the commit it checked."
+          elif [ "$head" != "$GITHUB_SHA" ]; then
+            moved="$GITHUB_REF is at $head now, not at $GITHUB_SHA, which this run checked"
+            if [ "$VERDICT" = success ]; then
+              echo "::notice::smoke: $moved: this pass says nothing about the newer commit, so no issue is commented on or closed."
+              exit 0
+            fi
+            echo "::notice::smoke: $moved: the failure is filed all the same, naming the commit it checked."
+          fi
+          # Listed, not searched: the search index lags and matches titles
+          # loosely. Only an issue a workflow opened counts, so nobody else gets
+          # theirs closed by giving it this title. The title reaches jq through
+          # the environment, because a ref name may hold a quote.
+          found=$(TITLE="$title" gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE and .user.login == "github-actions[bot]") | .number') \
+            || fail "could not list the open issues, so none was opened, commented on or closed (a failed lookup is not 'no issue')."
+          # Anything but success is a failure, a cancelled or skipped verdict
+          # included.
+          if [ "$VERDICT" = success ]; then first='The smoke run passed again.'; else first='The smoke run failed.'; fi
+          # Results and a link only: nothing from a log or a secret. Two values
+          # are somebody's to choose. leak_scanned is an output of the called
+          # ci.yml, so anything but true, false or empty is shown as `other`. The
+          # ref goes inside a `~~~` fence, where it formats and mentions nothing:
+          # it can hold neither `~` nor a newline to end the fence. The link
+          # stays outside, so that it can be followed.
+          case $LEAK_SCANNED in
+            true | false | '') scanned=$LEAK_SCANNED ;;
+            *) scanned=other ;;
+          esac
+          body=$(printf '%s\n' "$first" '' '~~~' \
+            "verdict: $VERDICT" \
+            "ci: $CI_RESULT" \
+            "leak_scanned: '$scanned'" \
+            "ref: $GITHUB_REF" \
+            "commit: $GITHUB_SHA" \
+            '~~~' '' \
+            "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+          for n in $found; do
+            gh api --silent "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$body" || fail "could not comment on issue #$n."
+            echo "smoke: commented on issue #$n."
+            if [ "$VERDICT" = success ]; then
+              gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/$n" -f state=closed -f state_reason=completed || fail "could not close issue #$n."
+              echo "smoke: closed issue #$n."
+            fi
+          done
+          [ -z "$found" ] || exit 0
+          if [ "$VERDICT" = success ]; then
+            echo "smoke: passed, and no issue is open for this ref."
+          else
+            gh api --silent "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" || fail "could not open the issue."
+            echo "smoke: opened the issue '$title'."
+          fi
