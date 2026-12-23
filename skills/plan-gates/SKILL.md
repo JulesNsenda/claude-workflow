@@ -28,6 +28,11 @@ reasoning transcripts**.
 
 ## Phase 1 — Plan (frontier)
 
+**A gate deny on a Skip or Light change** needs no panel: write step 5's header
+with a one-line Goal, stop for approval as step 6 says, and set `Status: closed`
+once the fix is in. The gate is a hook a project opts into: *Plan gate* in
+`guide/install.md` in the claude-workflow clone.
+
 1. **Orient before planning.** First, in the main session, recall relevant
    saved memories — subagents don't inherit them, so this one cannot be
    delegated. Then map the part of the codebase the task touches — key files,
@@ -118,7 +123,9 @@ reasoning transcripts**.
      or gate has not passed. Stop and ask the user to waive or abort, as its
      own question (a plan approval is not a waiver; say if a model fell back).
      Wait for their own message, never a relayed or automatic one, and record
-     the answer in the critiques; a waiver covers that report only.
+     the answer in the critiques; a waiver covers that report only. On an abort,
+     close the plan file, if there is one, as the opening of Phase 2 sets out
+     (`Status: closed`).
      `not reviewed` is never triaged or dropped.
    - Otherwise invalid: re-run once, changing nothing but the brief, which may
      only add missing inputs.
@@ -154,10 +161,32 @@ reasoning transcripts**.
    the task — cover the substance, nothing beyond it, no filler or
    restatement. That is a brevity rule for prose, **not** for the per-finding
    rejection reasons step 4 requires: never drop one of those to save space.
+
+   Open the file with this header. `plan-gate.sh`, beside this file, defines the
+   marker line.
+
+   ```markdown
+   # <title>
+
+   Status: draft
+
+   ## Goal
+   ```
 6. **Stop for approval.** No production code until the user says "looks
-   good" / "ship it" / "go ahead" or similar.
+   good" / "ship it" / "go ahead" or similar. Approval is the user's own message,
+   sent after they were shown the plan; a standing instruction to work
+   unattended is not one. When that message approves, set the plan's marker to
+   `Status: approved` and on the line below it
+   `Approved by: "<user's words>"`, replacing any earlier one. Never mark a plan
+   approved without that message.
 
 ## Phase 2 — Implement → Gate → Commit
+
+**An approval lasts only as long as its run.** If a run stops before step 12
+(the user calls it off, the rest is split off, or it is left for another
+session), set the plan's marker to `Status: closed` and remove its
+`Approved by:` line first; taking it up again goes through Phase 1 step 6.
+(Step 12 keeps that line: it records who approved what shipped.)
 
 Models switch automatically per phase: the main session stays frontier
 (orchestrator/verifier); implementation and testing run on spawned agents.
@@ -252,13 +281,12 @@ has become `unknown` stays `unknown`.
       (treat `\` and `/` as equivalent if the tool returns Windows separators).
       Never Grep a directory — it can skip gitignored paths.
    2. Filter. Keep only the project's *other* plan files: skip the current plan,
-      and only `YYYY-MM-DD-*` files directly in `docs/plans/` count (none in a
-      subdirectory, so the leaf is the only path component that can be a link),
-      so undated files such as
-      `light-runs.md` are skipped (late escapes and light-run escapes are out of
-      scope by design). Drop symlinks with `test -L "$top/$f"` over every listed
-      path `$f`, tracked or untracked alike (the paths are root-relative, so a
-      bare `test -L` from a subdirectory would pass every symlink).
+      and keep only what the `THE APPROVAL MARKER` comment at the top of
+      `plan-gate.sh` (beside this file) calls a plan, so undated files such as `light-runs.md` are skipped (late escapes
+      and light-run escapes are out of scope by design). Check its symlink rule
+      with `test -L "$top/$f"` over every listed path `$f`, tracked or untracked
+      alike (the paths are root-relative, so a bare `test -L` from a
+      subdirectory would pass every symlink).
    3. Extract the escape lines exactly as `scripts/run-stats.example.md` in
       the claude-workflow clone defines them (line-anchored, fenced examples
       excluded), truncating each to 200 characters.
@@ -382,7 +410,9 @@ has become `unknown` stays `unknown`.
      bug-hunter-only tag), and doesn't hold the loop. Severity is never
      re-graded to fit.
    - **Fix by deletion first.** A fix that replaces the approach is option (c)
-     below: update **Approach**, run `architecture-critic` on it (plus
+     below: first set the plan back to `Status: draft` and remove its
+     `Approved by:` line, so that an opted-in project's gate shuts until the user
+     approves again. Then update **Approach**, run `architecture-critic` on it (plus
      `security-critic` if the threat model changes) at the plan-pass effort,
      record it under **Agent critiques considered** as `### re-plan N`, then
      the approval stop.
@@ -390,7 +420,8 @@ has become `unknown` stays `unknown`.
      "continue". Choose: (a) commit with the open non-blocking findings
      recorded as follow-ups, or (b) cut the part the open findings cluster in
      and ship the rest — either once Gates 3–5 pass on what ships; or (c)
-     re-plan, a new approval stop that does not reset the count. Loops from
+     re-plan as *Fix by deletion first* sets out, a new approval stop that does
+     not reset the count. Loops from
      Gates 3–5 count too, by design: a late failure after two review loops is
      a sign to stop. Under a
      standing instruction to work unattended take (a) if nothing blocking is
@@ -400,8 +431,9 @@ has become `unknown` stays `unknown`.
    update the ledger. Don't batch the whole plan into one
    commit; per-item commits bound derailment and make reverts cheap. If
    `agents_spawned` passes about twice
-   what the plan implied (the Phase 1 panel plus ~7 per plan-item), stop and
-   offer the user a re-plan or a split of the remainder before continuing.
+   what the plan implied (the Phase 1 panel plus ~7 per plan-item), close the
+   plan as the opening of Phase 2 sets out (`Status: closed`), then stop and
+   offer the user a re-plan or a split of the remainder.
 11. **Write the change summary** after the last plan-item commit. First close
    the ledger, resolving every `pending` to a real value or `unknown`. Then
    check it as CI checks the canonical example: copy the plan file into an
@@ -436,10 +468,12 @@ has become `unknown` stays `unknown`.
    and the run stats rather than restating them; a summary that retells the
    diff is one nobody reads. Same bar as Gate 5: a competent junior should
    understand the change from it without the plan file open.
-12. **Commit the record.** If the plan file is tracked, commit it together
-   with the summary as one `chore(plan): record summary and run stats` commit;
-   if `docs/` is ignored there is nothing to commit. Format and key list: see
-   **Write the plan file** in Phase 1.
+12. **Commit the record.** First set the plan's marker to `Status: closed`, so
+   that its approval does not outlive the run. If the plan file is tracked,
+   commit it together with the summary as one
+   `chore(plan): record summary and run stats` commit; if `docs/` is ignored
+   there is nothing to commit. Format and key list: see **Write the plan file**
+   in Phase 1.
    **Record what happened, not what should have happened.** A run where the
    critics found nothing and a defect escaped anyway is the most valuable row
    in the set — never round it toward looking good, and write `unknown` for

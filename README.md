@@ -63,7 +63,9 @@ matched to the risk.
   critics who read the *actual repo*, not just the plan text. **Security and
   architecture are mandatory angles on every plan**; further angles fit the
   task. Reconcile the critiques into a plan file, then **stop for approval**
-  before any production code.
+  before any production code. A project can
+  [opt into a hook](./guide/install.md#plan-gate) that denies the file tools'
+  edits until a plan is marked approved.
 - **Implement on mid-tier agents, fanned out** — one per cohesive unit, strictly
   to the plan; deviations get surfaced, not improvised.
 - **Gate hard after coding:** plan-conformance check, security + architecture
@@ -87,7 +89,7 @@ Drawn as a flowchart, with the model tier of each step: [guide/workflow.md](./gu
 - [Measuring the workflow](./guide/run-stats.md): the run-stats ledger each full run keeps.
 - [Memory](./guide/memory.md): how the built-in memory is used.
 - [Install, uninstall and the plugin route](./guide/install.md), plus local, private overrides.
-- [Design notes](./guide/design-notes.md): why no hooks.
+- [Design notes](./guide/design-notes.md): why only one hook.
 - [Gate audit](./guide/gate-audit.md): which gates fail when they did no work, and which still pass.
 - Making your own skill: copy [`skills/example-skill`](./skills/example-skill/SKILL.md); see [guide/install.md](./guide/install.md#making-your-own-skill).
 - [Maintaining this repo](./guide/maintaining.md): CI, repo hygiene, releases.

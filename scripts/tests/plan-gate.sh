@@ -18,6 +18,21 @@
 # PLAN_GATE=<file> tests another copy of the script and PLAN_GATE_HOOK=<file>
 # another fragment — that is how a mutant is checked.
 #
+# The skill-* cases bind the writer to the reader: the plan header that the
+# plan-gates SKILL.md ships in step 5 is fed to the gate as written, then with
+# each marker line the skill says to set (steps 4, 6, 9, 10 and 12, and the
+# opening paragraph of each phase). Two sentences that no marker carries are held
+# to a fixed phrase: step 12 closes BEFORE it commits, and step 6's "a standing
+# instruction to work unattended is not one". That is all that is bound: the
+# marker spans and those two phrases, not what every instruction around them
+# means. SKILL_MD=<file> reads another copy of it, and
+# INSTALL_MD=<file> another copy of guide/install.md, whose "Plan gate" heading
+# the deny messages name.
+#
+# The opt-in-* cases run that file's block under "Opt a project in", as shipped
+# but for its `p=` line, the way bug-hunter-recipe.sh runs the agent's block: it
+# rewrites a project's own settings file.
+#
 # git-foreign-owner does not build a repository owned by another user, which
 # needs root or a second user. It sets git's own test switch,
 # GIT_TEST_ASSUME_DIFFERENT_OWNER, from a `git` wrapper on PATH (the gate unsets
@@ -113,6 +128,39 @@
 #   M65 the command line takes `allow` anywhere in the output      script-noisy
 #   M66 the plan list not rebuilt when a match is odd             marker-symlinked-plan
 #   M67 the rebuilt plan list drops the regular plans             marker-odd-beside-approved
+# Of SKILL.md (M68-M76, M78-M85) and guide/install.md (M77), not of the script:
+#   M68 step 5's skeleton removed, doubled or not `# <title>`     skill-skeleton
+#   M69 (msg) the skeleton's marker `Draft`, or trailing text     skill-skeleton-status
+#   M70 the skeleton ships `Status: approved`                     skill-skeleton-as-written
+#   M71 step 6 says `Status: Approved`, or adds trailing text     skill-step6-status, -approves
+#   M72 the skeleton's marker below its first `## `               skill-step6-approves
+#   M73 step 6 names no marker, or two                            skill-step6-status
+#   M74 step 6 drops the `Approved by:` line                      skill-step6-approved-by
+#   M75 step 12 names no marker, or two                           skill-step12-status
+#   M76 step 12 says `Status: approved`                           skill-step12-status, -closes
+#   M77 the "Plan gate" heading renamed or removed                install-heading
+# For each other place that sets a marker, the marker removed or reworded fails
+# its -status case, and `Status: approved` there fails that and the gate case:
+#   M78 the abort clause of step 4                                skill-abort-*
+#   M79 step 9's reset on a re-plan                               skill-replan-*
+#   M80 step 10's offer of a re-plan or split                     skill-split-*
+#   M81 Phase 2's opening: a run that stops early                 skill-stopped-*
+#   M82 Phase 1's opening: a deny on a Skip or Light change       skill-light-*
+#   M83 step 9 no longer names `Approved by:` (the span only)     skill-replan-approved-by
+#   M84 step 6 loses the unattended-instruction clause            skill-step6-unattended
+#   M85 step 12 closes after the commit                           skill-step12-order
+# Of the opt-in block in guide/install.md:
+#   M86 the block gone, or its `p=` line changed                  opt-in-block
+#   M87 the exclude line not written                              opt-in-fresh
+#   M88 the merge replaces the project's PreToolUse entries       opt-in-merge
+#   M89 the temp file not from mktemp (umask mode)                opt-in-merge-mode
+#   M90 the newline guard on info/exclude removed                 opt-in-exclude-append
+#   M91 the merge no longer subtracts before it adds, or the
+#       exclude line appended without looking                     opt-in-rerun
+#   M92 a failed merge's temp file left, or (msg) reworded        opt-in-unparseable
+#   M93 the empty-result guard removed                            opt-in-empty
+#   M94 a dangling link written through                           opt-in-dangling
+#   M95 (msg) either off-switch warning gone                      opt-in-warn-*
 # target-dir-unenterable is skipped for a user who can enter a mode 000
 # directory (root); `setpriv --bounding-set=-dac_override,-dac_read_search` runs
 # it from a root shell.
@@ -147,7 +195,10 @@ fi
 export GIT_CEILING_DIRECTORIES="$F"
 
 src=${PLAN_GATE:-$root/skills/plan-gates/plan-gate.sh}
-fragment=${PLAN_GATE_HOOK:-$root/skills/plan-gates/plan-gate-hook.json}
+shipped=$root/skills/plan-gates/plan-gate-hook.json
+fragment=${PLAN_GATE_HOOK:-$shipped}
+skill=${SKILL_MD:-$root/skills/plan-gates/SKILL.md}
+install_md=${INSTALL_MD:-$root/guide/install.md}
 # tr: a Windows jq ends its lines with CRLF.
 command_line=$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$fragment" | tr -d '\r')
 [ -n "$command_line" ] || { echo "plan-gate fixtures: no hook command in $fragment — extraction is broken" >&2; exit 2; }
@@ -538,6 +589,159 @@ new_repo two; plan 2026-01-01-a.md '# P' 'Status: closed' '## Goal'; plan 2026-0
 hook "$(input "$p/src/a.c")"; allow marker-second-plan
 hook "$(input "$p/src/new/a.c")"; allow approved-new-dir
 script "$(input "$p/src/a.c")"; verdict verdict-approved
+
+# --- the plan-gates skill writes what the gate reads. Extraction is strict: the
+# step is found by its title (both phases have a step 6), and the header is fed
+# to the gate as shipped, so a marker the gate would not read fails here.
+# step TITLE: that numbered step of SKILL.md.
+step() {
+  tr -d '\r' < "$skill" | awk -v title="$1" '/^[0-9]+\. / || /^## / { on = index($0, ". **" title) > 0 } on'
+}
+# opening HEADING: what stands between that `## ` heading and its first step.
+opening() {
+  tr -d '\r' < "$skill" | awk -v head="$1" '/^## / { on = index($0, head) == 1; next } /^[0-9]+\. / { on = 0 } on'
+}
+# spans PREFIX: the distinct `backticked` spans on stdin that start with PREFIX.
+spans() {
+  awk -v want="$1" '{ n = split($0, part, "`"); for (i = 2; i <= n; i += 2) if (index(part[i], want) == 1) print part[i] }' | sort -u
+}
+# one_line TEXT: TEXT is a single non-empty line.
+one_line() { case $1 in '' | *$'\n'*) return 1 ;; esac; }
+# says CASE TEXT PHRASE: TEXT holds PHRASE, however its lines are wrapped.
+says() {
+  if printf '%s\n' "$2" | tr '\n' ' ' | tr -s ' ' | grep -qF -- "$3"; then ok "$1"
+  else ko "$1" "the step must say, in these words: $3"; fi
+}
+says skill-step6-unattended "$(step 'Stop for approval')" 'a standing instruction to work unattended is not one'
+# Anchored to the step's title, so that the close cannot move behind the commit.
+says skill-step12-order "$(step 'Commit the record')" "**Commit the record.** First set the plan's marker to \`Status: closed\`"
+
+# The one fenced block of step 5, without the list item's indentation.
+if skeleton=$(step 'Write the plan file' | awk '
+    !fence && /^ *```/ { fence = 1; blocks++; match($0, /^ */); pad = substr($0, 1, RLENGTH); next }
+    fence && /^ *```$/ { fence = 0; next }
+    fence { if (substr($0, 1, length(pad)) == pad) $0 = substr($0, length(pad) + 1); print }
+    END { exit (blocks != 1 || fence) }') && [ "${skeleton%%$'\n'*}" = '# <title>' ]; then
+  ok skill-skeleton
+  seeded=$(grep '^Status:' <<<"$skeleton")
+  if [ "$seeded" = 'Status: draft' ]; then ok skill-skeleton-status
+  else ko skill-skeleton-status "step 5's header must hold one unindented marker, Status: draft, not: $seeded"; fi
+  marker skill-skeleton-as-written deny "$d" "$skeleton"
+  # with_marker LINES: the header with its marker line replaced by LINES.
+  with_marker() {
+    local line
+    while IFS= read -r line; do
+      case $line in Status:*) printf '%s\n' "$1" ;; *) printf '%s\n' "$line" ;; esac
+    done <<<"$skeleton"
+  }
+  # marker_line CASE WHERE WANT TEXT: TEXT names one marker line, exactly WANT; sets
+  # $got to what it names.
+  marker_line() {
+    got=$(spans 'Status:' <<<"$4")
+    if [ "$got" = "$3" ]; then ok "$1"; else ko "$1" "$2 must name one marker line, $3, not: $got"; fi
+  }
+  # shuts CASE WHERE WANT TEXT: that, and the header with the named marker in it
+  # leaves the gate shut.
+  shuts() {
+    marker_line "skill-$1-status" "$2" "$3" "$4"
+    one_line "$got" || return 0
+    marker "skill-$1-closes" deny "$d" "$(with_marker "$got")"
+  }
+  approval=$(step 'Stop for approval')
+  marker_line skill-step6-status 'step 6' 'Status: approved' "$approval"
+  words=$(spans 'Approved by:' <<<"$approval")
+  if one_line "$words"; then ok skill-step6-approved-by
+  else ko skill-step6-approved-by "step 6 must name one Approved by: line, not: $words"; fi
+  if one_line "$got"; then
+    marker skill-step6-approves allow "$d" "$(with_marker "$got${words:+$'\n'$words}")"
+  fi
+  shuts step12 'step 12' 'Status: closed' "$(step 'Commit the record')"
+  shuts abort "step 4's abort clause" 'Status: closed' "$(step 'Reconcile critiques')"
+  shuts stopped "Phase 2's opening" 'Status: closed' "$(opening '## Phase 2')"
+  shuts light "Phase 1's opening" 'Status: closed' "$(opening '## Phase 1')"
+  shuts split 'step 10' 'Status: closed' "$(step 'Commit per plan-item')"
+  replan=$(step 'Fix loop')
+  shuts replan 'step 9' 'Status: draft' "$replan"
+  if [ "$(spans 'Approved by:' <<<"$replan")" = 'Approved by:' ]; then ok skill-replan-approved-by
+  else ko skill-replan-approved-by "step 9 must say to remove the Approved by: line on a re-plan"; fi
+else
+  ko skill-skeleton "step 5 of $skill must ship exactly one fenced plan header starting '# <title>'"
+fi
+# The deny messages send the user to this heading.
+if tr -d '\r' < "$install_md" | grep -qx '## Plan gate'; then ok install-heading
+else ko install-heading "$install_md has no '## Plan gate' heading, which the deny messages name"; fi
+
+# --- the opt-in block of guide/install.md, as shipped: its first bash block
+# under "Opt a project in". It reads the fragment by a path relative to the clone.
+optin=$(tr -d '\r' < "$install_md" | awk '
+    /^### / { on = ($0 == "### Opt a project in") }
+    on && !seen && /^```bash$/ { fence = 1; next }
+    fence && /^```$/ { fence = 0; seen = 1 }
+    fence')
+# opt_repo NAME [SETTINGS]: a fresh repo, $settings its settings file, which is
+# written, with its directory, only when SETTINGS is given: the block has to make
+# the directory itself.
+opt_repo() {
+  new_repo "$1"; settings="$p/.claude/settings.local.json"
+  if [ "$#" -gt 1 ]; then mkdir -p "$p/.claude" && printf '%s' "$2" > "$settings"; fi
+}
+# run_optin: the block with $p as its project; sets $out to all it printed.
+run_optin() {
+  out=$(cd "$root" && HOME="$home" bash -c "${optin/p=\/path\/to\/project/p=\"\$1\"}" optin "$p" 2>&1)
+}
+# matches FILTER: FILTER is true of $settings; $h is the fragment as shipped.
+matches() { jq -e --slurpfile h "$shipped" "$1" "$settings" > /dev/null 2>&1; }
+excluded() { grep -cxF '.claude/settings.local.json' "$p/.git/info/exclude"; }
+# refused CASE BEFORE: the block said it did not opt in, and left the file as it
+# was, with nothing beside it and no exclude line.
+refused() {
+  if [[ $out == *"NOT opted in: $settings was not changed"* ]] && [ "$(cat "$settings" 2>/dev/null)" = "$2" ] &&
+     [ "$(ls -A "$p/.claude")" = settings.local.json ] && [ "$(excluded)" = 0 ]; then ok "$1"
+  else ko "$1" "want the file untouched, alone and not excluded, and NOT opted in: $out; $(ls -A "$p/.claude")"; fi
+}
+if [ "$(grep -cx 'p=/path/to/project' <<<"$optin")" != 1 ]; then
+  ko opt-in-block "$install_md must ship, under '### Opt a project in', a bash block with one p=/path/to/project line"
+else
+  ok opt-in-block
+  opt_repo optin-fresh; run_optin
+  # shellcheck disable=SC2016  # $h is jq's, not the shell's.
+  if matches '. == $h[0]' && [ "$(excluded)" = 1 ]; then ok opt-in-fresh
+  else ko opt-in-fresh "want the fragment as the settings file and its line in info/exclude: $out"; fi
+
+  opt_repo optin-merge '{"model":"m","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[]}]}}'
+  # No trailing newline: a bare append would join the two rules.
+  printf 'userrule' > "$p/.git/info/exclude"
+  run_optin
+  # shellcheck disable=SC2016  # $h is jq's, not the shell's.
+  if matches '.model == "m" and .hooks.PreToolUse == [{"matcher":"Bash","hooks":[]}] + $h[0].hooks.PreToolUse'; then ok opt-in-merge
+  else ko opt-in-merge "want the project's own key and entry kept and the gate's entry added: $out"; fi
+  mode=$(ls -l "$settings"); mode=${mode:0:10}
+  if [ "$mode" = -rw------- ]; then ok opt-in-merge-mode
+  else ko opt-in-merge-mode "a merged file must be readable by its owner only, not $mode"; fi
+  if grep -qx userrule "$p/.git/info/exclude" && [ "$(excluded)" = 1 ]; then ok opt-in-exclude-append
+  else ko opt-in-exclude-append "want the user's last rule and the new line apart: $(tail -n 2 "$p/.git/info/exclude")"; fi
+  cp "$settings" "$F/optin-first.json"
+  run_optin
+  if cmp -s "$settings" "$F/optin-first.json" && [ "$(excluded)" = 1 ]; then ok opt-in-rerun
+  else ko opt-in-rerun "a second run must add nothing: $out"; fi
+
+  opt_repo optin-bad '{nope'; run_optin; refused opt-in-unparseable '{nope'
+  opt_repo optin-empty ''; run_optin; refused opt-in-empty ''
+
+  opt_repo optin-link
+  mkdir -p "$p/.claude"
+  ln -s "$F/optin-link-target" "$settings" || { echo "plan-gate fixtures: cannot link $settings" >&2; exit 2; }
+  run_optin
+  if [ -L "$settings" ] && [ ! -e "$F/optin-link-target" ] && [[ $out == *"NOT opted in: "* ]]; then ok opt-in-dangling
+  else ko opt-in-dangling "want the dangling link left, its target not created, and NOT opted in: $out"; fi
+
+  opt_repo optin-disabled '{"disableAllHooks":true}'; run_optin
+  if [[ $out == *'WARNING: disableAllHooks is true'* ]]; then ok opt-in-warn-disabled
+  else ko opt-in-warn-disabled "no warning that disableAllHooks stops the gate: $out"; fi
+  opt_repo optin-off '{"env":{"CLAUDE_PLAN_GATE":"off"}}'; run_optin
+  if [[ $out == *'WARNING: env.CLAUDE_PLAN_GATE is off'* ]]; then ok opt-in-warn-override
+  else ko opt-in-warn-override "no warning that the settings override the gate: $out"; fi
+fi
 
 # An awk that fails is not "no plan".
 new_repo awkfail; approved

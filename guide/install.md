@@ -7,7 +7,7 @@ The [README](../README.md#quick-start) has the two-line version.
 | File | What it is |
 |---|---|
 | [`CLAUDE.md`](../CLAUDE.md) | Always-on rules Claude Code loads every session: the model-tier table, the three gears, and the hard rules. Deliberately small — the procedure lives in the skill below. |
-| [`skills/`](../skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](../skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure; [`test`](../skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](../skills/example-skill/SKILL.md) is a documented template. |
+| [`skills/`](../skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](../skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure, and ships the opt-in [plan gate](#plan-gate) hook; [`test`](../skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](../skills/example-skill/SKILL.md) is a documented template. |
 | [`agents/`](../agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](../agents/security-critic.md) and [`architecture-critic`](../agents/architecture-critic.md) (read-oriented tools, findings-only output), a diff-stage bug critic, [`bug-hunter`](../agents/bug-hunter.md), that reproduces defects by running code in a disposable copy (findings-only output), an [`implementer`](../agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](../agents/test-runner.md) specialist, and an [`Explore`](../agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, the environment route does not help: `CLAUDE_CODE_SUBAGENT_MODEL` alone — only a *default* since 2.1.251 — leaves the built-in Explore untouched, and adding `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (2.1.257) moves *every* subagent, the `opus`-pinned critics and this override included. Don't set it; a critic report whose `model:` line isn't `opus` is the sign to check your environment for it. Prefer the override file.) |
 | [`settings.json`](../settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202; both per the CHANGELOG, and the key is in the 2.1.340 binary). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](../.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
@@ -102,6 +102,10 @@ Removes the links this repo owns and restores the newest backup of anything the
 installer displaced. Links pointing anywhere else are left strictly alone. Both
 modes accept the dry-run flag.
 
+A project you opted into the [plan gate](#plan-gate) keeps its entry, and with
+the script unlinked every edit there is denied: take the entry out of those
+projects first.
+
 > **Windows notes:** `install.sh` deliberately **refuses to run under git-bash /
 > MSYS / Cygwin** — `ln -s` there silently *copies* instead of linking, which
 > would leave stale files that never receive repo updates. Use `install.ps1`.
@@ -122,6 +126,8 @@ stay yours — so the repo's `settings.json` permission rules (secret-file read
 denies, force-push denies, ask-before-push) are not applied; copy its
 `permissions` block over if you want them. The symlink
 installer remains the full-fidelity path; the plugin is the low-commitment one.
+The opt-in [plan gate](#plan-gate) needs the symlink install too: its entry runs
+the script under `~/.claude/skills/`, which a plugin load does not create.
 **Pick one path, not both** — loading both registers every skill and agent twice
 (once bare, once plugin-namespaced).
 
@@ -167,6 +173,212 @@ Upgrading from 1.x, where the plugin was named `claude-workflow`:
 - **Both:** update any permission rules or hook matchers that name
   `claude-workflow:<name>` to `gated-workflow:<name>` — a deny that matches
   nothing silently stops protecting.
+
+## Plan gate
+
+An opt-in `PreToolUse` hook, wired per project, that holds the full-gear approval
+stop. In a project that opts in, a call of the file tools (`Edit`, `Write`,
+`NotebookEdit`; the matcher also names `MultiEdit` in case it returns) on a file
+inside the project is denied unless a plan is marked approved. Plan files under `docs/plans/` stay writable, so the plan can be
+written while the gate is shut, and edits outside the project pass. A project
+that has not opted in carries no hook.
+
+What counts as a plan, and as approved, is defined in the header of
+[`plan-gate.sh`](../skills/plan-gates/plan-gate.sh). The
+[`plan-gates`](../skills/plan-gates/SKILL.md) procedure writes it: a draft plan,
+marked approved on your approval, and closed when the run ends or stops.
+
+**It needs:**
+
+- The symlink install. The hook runs
+  `~/.claude/skills/plan-gates/plan-gate.sh`; a plugin load alone puts nothing
+  there, so every edit is denied with "the gate script is missing".
+- `jq` on `PATH`, and `git` to find the project root.
+- On Windows, Git Bash as well as `jq` (Git for Windows ships none). Without Git
+  Bash, expect every edit in an opted-in project to be blocked, the override
+  included, because PowerShell cannot run the hook's command line. Nothing here
+  was run on Windows, and which shell Claude Code picks for this hook there is
+  unmeasured.
+- A Claude Code that honours a hook's `onFailure: "block"`; without that, a hook
+  that times out lets the edit through. What was measured, and on which version:
+  [harness assumptions](./harness.md#hooks-what-the-plan-gate-relies-on).
+
+### Opt a project in
+
+Opt in at the top of the git work tree
+(`git -C /path/to/project rev-parse --show-toplevel`). An entry there covers
+every session started anywhere in the work tree or its linked worktrees, while
+one in a package of a monorepo runs only for sessions started exactly in that
+package (and then gates the whole work tree). That follows from
+[where Claude Code loads project settings from](./harness.md#hooks-what-the-plan-gate-relies-on).
+
+The entry goes in `.claude/settings.local.json`, which is yours alone. Paste
+this from the clone, with your project in the first line (git 2.31 or later):
+
+```bash
+p=/path/to/project
+h=skills/plan-gates/plan-gate-hook.json
+f=$p/.claude/settings.local.json
+merged=
+mkdir -p "$p/.claude"
+if [ -e "$f" ] || [ -L "$f" ]; then
+  t=$(mktemp "$f.XXXXXX") &&
+    jq --slurpfile h "$h" '.hooks.PreToolUse = ((.hooks.PreToolUse // []) - $h[0].hooks.PreToolUse + $h[0].hooks.PreToolUse)' "$f" > "$t" &&
+    [ -s "$t" ] && mv "$t" "$f" && merged=1
+  [ -n "$merged" ] || rm -f "$t"
+else
+  cp "$h" "$f" && merged=1
+fi
+if [ -n "$merged" ]; then
+  jq -r 'if .disableAllHooks == true then "WARNING: disableAllHooks is true, so the gate will not run" else empty end,
+    if .env.CLAUDE_PLAN_GATE == "off" then "WARNING: env.CLAUDE_PLAN_GATE is off, so the gate is overridden" else empty end' "$f"
+  if x=$(git -C "$p" rev-parse --path-format=absolute --git-path info/exclude); then
+    mkdir -p "${x%/*}"
+    [ -z "$(tail -c1 "$x" 2>/dev/null)" ] || echo >> "$x"
+    for l in .claude/settings.local.json; do
+      grep -qxF "$l" "$x" 2>/dev/null || echo "$l" >> "$x"
+    done
+  fi
+else
+  echo "NOT opted in: $f was not changed" >&2
+fi
+```
+
+The merge keeps your other keys and `PreToolUse` entries, and running it again
+adds nothing. A merged file is a regular one that only you can read, also where a
+link was. A file it cannot merge (not JSON, empty, a dangling link) is left
+alone. The last part keeps the entry out of git through the repository's
+`info/exclude`, without touching `.gitignore`; outside git it only says that
+there is no repository. To keep your plans out of git as well, add `docs/plans/`
+to the `for` line.
+
+Committing the entry in `.claude/settings.json` instead gates every teammate, who
+then needs this workflow installed too.
+
+### Check it
+
+A gate that is not loaded looks exactly like one with an approved plan. First
+list the plans already marked approved, and close any you do not mean to be open:
+
+```bash
+grep -l '^Status: approved' "$p"/docs/plans/*.md
+```
+
+"No such file" means there are no plans. The list can name too many: it matches
+the line anywhere in a file, while the gate reads only the one above the first
+`## ` heading.
+
+Then, in a **new** session in the project, ask Claude to create a new throwaway
+file, say `gate-check.txt`. With the gate on, the write fails with
+`plan gate: no open approved plan`, Claude asks you to approve a plan, and no
+`gate-check.txt` appears. Delete the draft plan it may have left under
+`docs/plans/`. If the file is there, the gate did not run, or it was written
+through `Bash` (the transcript shows which).
+
+A merged entry is a copy, so after a `git pull` of the clone compare it with the
+[drift report](#what-the-installer-does) the installer uses
+(`settings-drift.ps1` takes the same two files as `-Repo` and `-Live`):
+
+```bash
+sh scripts/settings-drift.sh skills/plan-gates/plan-gate-hook.json /path/to/project/.claude/settings.local.json
+```
+
+It compares only the entry's text: a clean report does not say the hook runs
+(`disableAllHooks`, say, or a launch that never loads the file). The entry is
+compared whole, so once it changes upstream the report calls the new one missing.
+Remove your old entry before you paste the block again, or both stay: the report
+looks one way only and will not mention the leftover.
+
+### Override
+
+For a hotfix, start Claude Code with the variable set on its process.
+`--continue` takes the conversation with you:
+
+```bash
+CLAUDE_PLAN_GATE=off claude --continue
+```
+
+```powershell
+$env:CLAUDE_PLAN_GATE = 'off'; claude --continue
+Remove-Item Env:CLAUDE_PLAN_GATE   # afterwards, or the shell keeps it
+```
+
+Every edit then passes, and each shows
+`plan gate OFF for this session (override set)`. Only the value `off` does this.
+
+### What to expect
+
+- The gate knows nothing of the gears: a one-line fix is denied too. Approve a
+  short plan, and have it closed once the fix is in, or use the override.
+- One approved plan opens the whole project, for every session, until it is
+  closed.
+- The project root is the top of the git work tree the session started in, else
+  the start directory. Plans go in the root's `docs/plans/` (the deny message
+  names the directory).
+- A session that moves into another worktree mid-way is still judged by the
+  checkout it started in. In a worktree inside that checkout (under
+  `.claude/worktrees/`), a plan written to the worktree's own `docs/plans/` is
+  denied like any source file; the one that counts is the checkout's. A
+  session *started* in a linked worktree of an opted-in repository is gated,
+  with that worktree as its root
+  ([harness assumptions](./harness.md#hooks-what-the-plan-gate-relies-on)).
+- In a permission mode that lets `Bash` write without asking, a small fix often
+  goes through `sed` instead
+  ([measured](./harness.md#hooks-what-the-plan-gate-relies-on)), which is
+  [not gated](#what-it-does-not-gate).
+- A target that is a symbolic link is denied wherever it sits, because the gate
+  does not follow links and the write does. Edit the file by its own path; for
+  the installer's `~/.claude` links, that is the file in the clone.
+
+### What it does not gate
+
+This is the complete list of what gets past it.
+
+Writes it never sees, or lets through:
+
+- Writes through `Bash` (`sed -i`, a heredoc, `cp`) and through MCP or plugin
+  file tools. The hook sees only the built-in file tools named above.
+- Anything under the root's `docs/plans/`, whatever the file is.
+- Edits to the main checkout from a session started in a linked worktree: that
+  session's root is the worktree, so the main checkout is outside it.
+- Anything outside the project root. From an opted-in project that includes, by
+  their paths in the clone, the gate's own script and the `settings.json` that a
+  symlink install makes your live user settings.
+
+Sessions where it does not run:
+
+- A session started below the opted-in directory, when that directory is not the
+  git top of where the session started: a package-level opt-in, or a project that
+  is not a git work tree.
+- A session started inside a nested repository, whose git top is its own. A
+  submodule is expected to behave the same; not measured.
+
+Ways it opens without your approval, or is switched off:
+
+- The approval marker is written by the model. The gate forces the stop; it is
+  not proof that you approved.
+- A plan left at `Status: approved` (forgotten, or from a run that ended before
+  its close) opens every edit in the project, for every session. A tracked one
+  travels with git, and does the same in every clone and checkout that has it.
+- The override, `CLAUDE_PLAN_GATE=off` on the Claude Code process.
+- Settings: `CLAUDE_PLAN_GATE` in an `env` block, `disableAllHooks`, removing the
+  entry, `allowManagedHooksOnly` in managed settings, or a nested `claude` run
+  with `--bare` or `--safe-mode`.
+- `PATH` or `CLAUDE_WORKFLOW_JQ` set in a project `env` block can put another
+  `jq` in place, and another absolute `HOME` another script.
+- A Claude Code that ignores `onFailure` allows the edit when the hook times out.
+
+Cases where the root is not the one you would pick:
+
+- If `git` is missing or fails, the root is the start directory, so from a
+  subdirectory the edits above it pass. A repository owned by another user
+  (containers, shared volumes) is such a case on git older than 2.38, which
+  cannot be told to trust it.
+- A repository owned by another user *above* a project that is not in git becomes
+  the root, and its `docs/plans/` decides.
+- A repository's own config can move the root (`core.worktree`).
+- A `docs` or `docs/plans` symlink: plans in a target outside the root count; with
+  a target inside it, the first plan cannot be written.
 
 ## Local, private overrides
 

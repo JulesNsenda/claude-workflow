@@ -19,7 +19,12 @@ with every parser path fixtured in
 a **reference check** ([`ref-check.sh`](../scripts/ref-check.sh)) that fails the
 build when the docs and the agent/skill tree stop agreeing — a renamed or
 deleted agent leaves either a dangling mention or a definition nothing points
-at, and neither used to fail anything — and a **leak guard**: the build fails if
+at, and neither used to fail anything — a **plan gate** job, which runs
+`bash scripts/tests/plan-gate.sh` against
+[`plan-gate.sh`](../skills/plan-gates/plan-gate.sh), the command line of its
+[hook fragment](../skills/plan-gates/plan-gate-hook.json) as shipped, the
+`plan-gates` skill's marker lines and the install guide's opt-in block (the
+suite's header says what is bound) — and a **leak guard**: the build fails if
 any blocklisted private string lands in the tree, or if any tracked Markdown
 file or shell script is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
 `LEAK_BLOCKLIST` GitHub Actions secret — one regex per line) precisely so the
