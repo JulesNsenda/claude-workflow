@@ -23,7 +23,9 @@
 #           any key), a gates_failed value that is not a list of gates,
 #           duplicate blocks (identical values), (date, slug) pairs shared
 #           across files with different values, a gear that is not full or
-#           light, and an escaped_late value that is not counted (below).
+#           light, an escaped_late value that is not counted (below), a verdicts
+#           value of the wrong shape, and a verdicts line on a light or bad-gear
+#           run (below).
 #   stderr  a near-miss heading that was not parsed; an unclosed fence (its
 #           partial block is discarded, never counted); a second block under
 #           one heading (not parsed).
@@ -68,6 +70,18 @@
 # Its normalised list fills the GATES column and feeds the fix-loop tally printed
 # under the table. A legacy gates_failed_first_pass count renders as n=2, so it
 # cannot be read as "gate 2".
+#
+# verdicts is a dimension too: none, unknown or P<n>/B<n>, the computed review
+# verdicts of the plan (the example owns the meaning). It fills the last table
+# column, an absent key reads as none, and it never keeps a run out of anything,
+# pending included, so it is exempt from the pending scan. A valid value is shown
+# whole, since a cut one reads as another and nothing would list it; any other
+# value is shown as written, cut to 15, and listed by file:line, after the ratios
+# with the other diagnostics: plan-gates' close check wants nothing there, so a
+# mistyped value is caught at close. The key is full gear only: any value of it on
+# a light or bad-gear run is listed too, as escaped_late is, and an absent one
+# shows as ? there, as any absent key does. In the duplicate check an absent key
+# counts as none on every gear.
 #
 # Usage:
 #   scripts/run-stats.sh [plans-dir ...]      # default: docs/plans
@@ -212,7 +226,7 @@ function flush_file() {
 # Reports come from bfile/bline, captured at the heading. An EOF section is
 # finished while the first line of the next file is current, so FILENAME would
 # name the wrong file.
-function finish(   i, k, v, vk, complete, haspend, g, gclass, lv, lok, hasl) {
+function finish(   i, k, v, vk, complete, haspend, g, gclass, lv, lok, hasl, hasv, vv) {
   if (!started) { reset(); return }
   started = 0
   if (nkeys == 0) {
@@ -237,6 +251,17 @@ function finish(   i, k, v, vk, complete, haspend, g, gclass, lv, lok, hasl) {
   for (i = 1; i <= na; i++) if ((ak[i] in cur) && cur[ak[i]] == "pending") haspend = 1
   if (haspend) { pending++; plist[pending] = where() }
   complete = (gclass != "bad" && !haspend)
+  # verdicts sits outside ak[] for the same reason escaped_late does below: a
+  # pending or wrong value must not hold the run out. Absent reads as none, here
+  # and in the duplicate key. vd[] is the cell (see the header), vv the value.
+  hasv = ("verdicts" in cur)
+  vv = hasv ? cur["verdicts"] : "none"
+  vd[n] = vv
+  if (vv !~ /^(none|unknown|P[0-9]+\/B[0-9]+)$/) { vbad++; vblist[vbad] = where(); vd[n] = substr(vv, 1, 15) }
+  if (gclass != "full") {
+    if (hasv) { vnfull++; vnlist[vnfull] = where() }
+    else vd[n] = "?"
+  }
   # escaped_late sits outside ak[] on purpose: that keeps it out of the pending
   # scan above, out of the row, and out of the duplicate key until normalised below.
   hasl = ("escaped_late" in cur)
@@ -289,7 +314,7 @@ function finish(   i, k, v, vk, complete, haspend, g, gclass, lv, lok, hasl) {
   # a date and slug is not: unrelated plans can share a name across projects.
   vk = ""
   for (i = 1; i <= na; i++) vk = vk SUBSEP row[n, ak[i]]
-  vk = vk SUBSEP lv
+  vk = vk SUBSEP lv SUBSEP vv
   # Otherwise, worth saying: the same (date, slug) in more than one file with
   # different values is a stale copy or a name collision. Cross-file only (in one
   # file it is a legitimate run per heading), counted once per pair: pairfile
@@ -355,6 +380,8 @@ function diagnostics() {
   listing("malformed block(s) (fence with no recognised key):", mlist, malformed)
   listing("gates_failed value(s) not none, pending, unknown or a list of gates 1–5:", glist, gbad)
   listing("escaped_late value(s) not counted:", lblist, lbad)
+  listing("verdicts value(s) not none, unknown or P<n>/B<n>:", vblist, vbad)
+  listing("verdicts value(s) on a light or bad-gear run (full gear only):", vnlist, vnfull)
   listing("gear value(s) not full or light (run left out of the ratios):", gblist, gearbad)
 }
 
@@ -372,6 +399,7 @@ BEGIN {
              "escaped agents_spawned gates_failed gates_failed_first_pass escalated_from", ak, " ")
   for (i = 1; i <= na; i++) allowed[ak[i]] = 1
   allowed["escaped_late"] = 1
+  allowed["verdicts"] = 1
   for (i = 1; i <= nn; i++) isnum[numf[i]] = 1
   nl = split("findings_diff_actioned findings_diff_rejected findings_diff_dropped escaped", lk, " ")
   for (i = 1; i <= nl; i++) lightnum[lk[i]] = 1
@@ -469,15 +497,15 @@ END {
     exit 0
   }
 
-  printf "%-11s %-24s %-5s %-15s %-10s %-10s %4s %6s %-9s %-8s\n", \
-         "DATE", "SLUG", "GEAR", "EFFORT", "PLAN a/r/d", "DIFF a/r/d", "ESC", "AGENTS", "GATES", "FROM"
+  printf "%-11s %-24s %-5s %-15s %-10s %-10s %4s %6s %-9s %-8s %s\n", \
+         "DATE", "SLUG", "GEAR", "EFFORT", "PLAN a/r/d", "DIFF a/r/d", "ESC", "AGENTS", "GATES", "FROM", "VERDICTS"
   for (i = 1; i <= n; i++)
-    printf "%-11s %-24s %-5s %-15s %-10s %-10s %4s %6s %-9s %-8s\n", \
+    printf "%-11s %-24s %-5s %-15s %-10s %-10s %4s %6s %-9s %-8s %s\n", \
       substr(row[i, "date"], 1, 11), substr(row[i, "slug"], 1, 24), substr(row[i, "gear"], 1, 5), \
       substr(row[i, "effort_plan"] "/" row[i, "effort_diff"], 1, 15), \
       substr(cell(i, "plan"), 1, 10), substr(cell(i, "diff"), 1, 10), \
       substr(row[i, "escaped"], 1, 4), substr(row[i, "agents_spawned"], 1, 6), \
-      substr(gd[i], 1, 9), substr(row[i, "escalated_from"], 1, 8)
+      substr(gd[i], 1, 9), substr(row[i, "escalated_from"], 1, 8), vd[i]
 
   # A summary of every parsed row, not a diagnostic, so it sits under the table
   # and before the ratios: the canonical example must still end on the "dropped"

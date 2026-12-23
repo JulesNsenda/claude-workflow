@@ -16,6 +16,9 @@
 # it (so CI skips those), and those that need a file or directory closed to its
 # user are skipped for root, which reads it anyway.
 #
+# The tally-ledger-* cases also run scripts/run-stats.sh, the reader of what
+# tally prints.
+#
 # The command line is extracted from the fragment, so what is tested is what
 # ships. It runs under `sh -c`, with a scratch HOME whose
 # ~/.claude/skills/plan-gates/review-verdict.sh is a copy of the script.
@@ -291,6 +294,8 @@
 #        or by tally                                              tally-meta-dangling
 #   M257 a records directory that is a link to nothing taken      close-dir-dangling-*,
 #        for none, by close or by tally                           tally-dir-dangling-*
+#   M258 tally's counts written as scripts/run-stats.sh does      tally-ledger-count
+#        not read them (P1-B0)
 # No mutant above fails for: LC_ALL=C in the script (the locales that widen
 # [A-Za-z] are not on a CI runner). M16's half for links cannot fail on Linux,
 # where a link is lrwxrwxrwx and what refuses M17's and M18's modes refuses it
@@ -1677,6 +1682,30 @@ if [ "$(id -u)" -ne 0 ]; then
 else
   skipped tally-pass-unreadable "root reads what has no permission"
 fi
+# What tally prints is what the run-stats ledger's `verdicts` key takes: each
+# kind of line, copied as scripts/run-stats.example.md says, into a full-gear
+# block that the parser reads. PATTERN is what tally's value must match; the
+# parser alone judges the rest of it.
+# ledger NAME PATTERN
+ledger() {
+  local value read d="$F/ledger"
+  tally_ --plan demo
+  value=${out#verdicts: }
+  # shellcheck disable=SC2053 # a pattern
+  if [[ $out != 'verdicts: '* ]] || [[ $value != $2 ]]; then
+    ko "$1" "want tally to print verdicts: $2, got exit $rc: $out $err"; return
+  fi
+  rm -rf "${d:?}"; mkdir -p "$d"
+  # The example's own full block, so the key list is the one the example owns.
+  sed "s|^verdicts: .*|verdicts: $value|" "$root/scripts/run-stats.example.md" > "$d/plan.md"
+  read=$(bash "$root/scripts/run-stats.sh" "$d" 2>&1 < /dev/null)
+  if printf '%s\n' "$read" | grep -qE "^2026-07-25 +opus-5-adoption +full .* none +$value\$" \
+    && ! printf '%s\n' "$read" | grep -qF 'verdicts value'; then ok "$1"
+  else ko "$1" "run-stats.sh does not take [$value]: $read"; fi
+}
+reset; ledger tally-ledger-none none
+planned; close_; ledger tally-ledger-count 'P[0-9]*'
+echo '{not json' > "$state/$SID/p1/pass.json"; ledger tally-ledger-unknown unknown
 reset
 for c in '' 'demo' '--plan' '--plan a/b' '--plan demo x' '--slug demo'; do
   before=$(snapshot)
