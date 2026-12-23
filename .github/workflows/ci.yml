@@ -277,6 +277,22 @@ jobs:
         # what is tested is what ships (needs jq, which the runner image has).
         run: bash scripts/tests/plan-gate.sh
 
+  review-verdict:
+    name: review-verdict.sh (fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Run the fixtures against the review verdict and its capture hook fragment
+        # A capture that stores what it should not, or a hook that blocks a
+        # subagent's stop, looks fine in a session that never opted in. The
+        # command line is extracted from the shipped fragment, so what is tested
+        # is what ships (needs jq, which the runner image has).
+        run: bash scripts/tests/review-verdict.sh
+
   smoke-verdict:
     name: smoke-verdict.sh (fixtures)
     runs-on: ubuntu-latest

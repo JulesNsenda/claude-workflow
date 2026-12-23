@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "p=; set -f; IFS=:; for d in $PATH; do case $d in /*) p=$p${p:+:}$d;; esac; done; unset IFS; set +f; PATH=${p:-/usr/bin:/bin}; case ${HOME:-} in /*) sh \"$HOME\"/.claude/skills/plan-gates/review-verdict.sh capture >/dev/null 2>&1;; esac; exit 0"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "p=; set -f; IFS=:; for d in $PATH; do case $d in /*) p=$p${p:+:}$d;; esac; done; unset IFS; set +f; PATH=${p:-/usr/bin:/bin}; case ${HOME:-} in /*) sh \"$HOME\"/.claude/skills/plan-gates/review-verdict.sh capture >/dev/null 2>&1;; esac; exit 0"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "p=; set -f; IFS=:; for d in $PATH; do case $d in /*) p=$p${p:+:}$d;; esac; done; unset IFS; set +f; PATH=${p:-/usr/bin:/bin}; case ${HOME:-} in /*) sh \"$HOME\"/.claude/skills/plan-gates/review-verdict.sh capture >/dev/null 2>&1;; esac; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}
