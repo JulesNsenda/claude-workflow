@@ -2,14 +2,18 @@
 
 Choices that look like omissions.
 
-## Why no hooks?
+<!-- Keeps links to this section's old heading, #why-no-hooks, working. -->
+<a id="why-no-hooks"></a>
+
+## Why only one hook?
 
 Hooks are the right tool for "must happen every time, zero exceptions" — but
-they need project-specific commands (there is no universal "run the suite"),
-and a *global* Stop hook would fire in every project on every turn. So this
-repo ships what *can* be enforced globally: `permissions.deny` rules in
-[`settings.json`](../settings.json), which no allow rule can override. Be clear
-about their honest limits: they block the **Read tool** from secret paths (a
+most need project-specific commands (there is no universal "run the suite"),
+and anything wired in the shipped [`settings.json`](../settings.json) fires in
+every project on the machine: a *global* Stop hook would run on every turn. So
+that file wires no hook. It ships what *can* be enforced globally:
+`permissions.deny` rules, which no allow rule can override. Be clear about their
+honest limits: they block the **Read tool** from secret paths (a
 shell read like `cat .env` instead falls through to a permission prompt), they
 deny the *common* force-push spellings (a trailing `--force` falls through to
 the push prompt — which is why **every** push asks), and none of it applies
@@ -17,6 +21,23 @@ until the settings file is actually linked or merged. Test-gating hooks stay
 a per-project addition. Ask
 Claude to write one where it fits: *"add a Stop hook that runs `npm test` and
 blocks until green."*
+
+The one hook this repo does ship is the [plan gate](./install.md#plan-gate), and
+a project has to opt into it. It earns a script because the approval stop needs
+no project-specific command (it reads one line of a plan file), and because as
+an instruction it holds only while the model keeps to it: the failure is a model
+that drifts past the stop and starts editing. A `PreToolUse` deny is applied by
+the harness to each file-tool call, whether or not the model remembers the rule. Wiring it in the shipped user settings, with a per-project switch inside the
+script, was rejected: on Windows without Git Bash, PowerShell cannot run the
+hook's command line and Claude Code is expected to block the call
+([not run here](./harness.md#hooks-what-the-plan-gate-relies-on)), which would
+stop every edit in every project.
+
+It is a forcing function, not a proof: the model writes the marker the gate
+reads, and writes that bypass the file tools never reach the hook. It is there to
+catch drift, not an adversary, and the [gate audit](./gate-audit.md) grades the
+approval stop **Partial** for that reason. Everything that gets past it is listed
+in one place, [*What it does not gate*](./install.md#what-it-does-not-gate).
 
 A related question: could `sandbox.network.strictAllowlist` — "deny
 non-allowlisted hosts for sandboxed commands without prompting," per the

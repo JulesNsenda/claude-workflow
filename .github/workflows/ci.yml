@@ -262,6 +262,21 @@ jobs:
         # on Linux (more on Windows, where the junction cases bite).
         run: bash scripts/tests/bug-hunter-recipe.sh
 
+  plan-gate:
+    name: plan-gate.sh (fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs PR code; it needs no token in .git/config.
+          persist-credentials: false
+      - name: Run the fixtures against the plan gate and its hook fragment
+        # A gate that fails open looks like one that was never needed. The
+        # matcher and command line are extracted from the shipped fragment, so
+        # what is tested is what ships (needs jq, which the runner image has).
+        run: bash scripts/tests/plan-gate.sh
+
   smoke-verdict:
     name: smoke-verdict.sh (fixtures)
     runs-on: ubuntu-latest
@@ -297,7 +312,7 @@ jobs:
         # together. No SHELLCHECK_OPTS: the canary unsets it, so one set here
         # could mute a rule while the canary stayed green. For the same reason no
         # -S / --severity above info: SC2086, the rule the canary proves, is info.
-        run: env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+        run: env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh skills/*/*.sh
 
   run-stats:
     name: run-stats.sh smoke test

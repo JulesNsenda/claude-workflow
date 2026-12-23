@@ -87,9 +87,10 @@ self-reported by the orchestrator, like a report's `model:` line ("self-reported
 not attestation"), so it records what was spawned, not proof. The `model:` line
 shows a model change; nothing shows an effort change. Two things were
 considered and set aside. A `PreToolUse` hook that rejected a lowering `Agent`
-call was rejected: it would be this repo's first shipped hook, against the
-[*Why no hooks?*](./design-notes.md#why-no-hooks) section, and it would fire on every `Agent` call in every
-project the config is installed into. Having each critic report its own
+call was rejected: to work unasked it would have to be wired in the shipped
+`settings.json`, where it would fire on every `Agent` call in every project the
+config is installed into. The one hook this repo ships is a per-project opt-in
+([*Why only one hook?*](./design-notes.md#why-only-one-hook)). Having each critic report its own
 `effort:` from `$CLAUDE_EFFORT` (the CHANGELOG says Bash commands can read it)
 beside its `model:` line was deferred: it changes the agents' report schema,
 which is outside this change.

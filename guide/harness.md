@@ -2,13 +2,34 @@
 
 What this workflow assumes about Claude Code itself, version-stamped because it rots on a platform schedule.
 
+## Hooks: what the plan gate relies on
+
+The one shipped hook, the [plan gate](./install.md#plan-gate), depends on these:
+
+- Measured on Claude Code 2.1.356, 2026-12-22/23. A hook that exits 2 blocks the
+  call and the model sees its stderr; exit 1 lets the call through. `onFailure`
+  sits on the handler, and without it a hook that times out allows the call. With
+  no `shell` key a hook runs under `/bin/sh -c`. `CLAUDE_PROJECT_DIR` is the real
+  path of the start directory, and stays on the main checkout after a mid-session
+  `EnterWorktree`. `NotebookEdit` sends `notebook_path`; there is no `MultiEdit`
+  tool. Project settings load from the launch directory and its git top, never
+  from the directories in between, and a session started in a linked worktree
+  also gets the main checkout's `.claude/settings.local.json`. A hook's
+  `systemMessage` reaches the user, not the model.
+- Measured on Claude Code 2.1.356, 2026-12-23: in a permission mode that lets
+  `Bash` write without asking, a small fix went through `sed` first in 5 of 6
+  runs, which the gate never sees.
+- Not measured: which project settings a session started inside a submodule
+  loads; and anything on Windows, where without Git Bash a hook that exits with
+  anything but 0 or 2 is expected to block (the plan review's finding).
+
 ## Nesting: the agents this repo defines can't spawn
 
 **No agent defined here is granted a spawn tool.** Every `tools:` list in
 [`agents/`](../agents/) is an allowlist, and none of them includes `Agent` — so
 whatever the platform default is, these agents can't nest through the harness.
 (`Bash` remains a general escape hatch; a depth cap is not a sandbox, and the
-`permissions.deny` rules ([design notes](./design-notes.md#why-no-hooks)) constrain the **Read tool**, not shell reads.)
+`permissions.deny` rules ([design notes](./design-notes.md#why-only-one-hook)) constrain the **Read tool**, not shell reads.)
 The uncontrolled edges are the built-ins this repo doesn't define: the
 `general-purpose` task-fit critics the plan-gates panel spawns, and
 `/code-review` at Gate 2. Omitting `Agent` from `tools:` only works for agents

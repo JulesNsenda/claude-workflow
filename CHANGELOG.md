@@ -18,12 +18,23 @@ and a clone reads the tag.
 ## [Unreleased]
 
 Minor: rules and report fields added for #42, `plan-gates` fix loops bounded,
-and for #48 two linter canaries and a weekly smoke run that files an issue when
-it fails; nothing renamed. The full-gear trigger, one `plan-gates` step and the
+for #48 two linter canaries and a weekly smoke run that files an issue when
+it fails, and for #35 an opt-in plan gate hook; nothing renamed. The full-gear trigger, one `plan-gates` step and the
 fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Added
 
+- **A plan gate a project can opt into** (#35), the first hook this repo ships.
+  `skills/plan-gates/plan-gate.sh`, wired per project by merging
+  `skills/plan-gates/plan-gate-hook.json` into the project's
+  `.claude/settings.local.json`, denies the file tools (`Edit`, `Write`,
+  `NotebookEdit`; the matcher also names `MultiEdit` in case it returns) on
+  files in the project unless an approved plan is open under `docs/plans/`. The shipped `settings.json` is unchanged, so a project that has
+  not opted in runs no hook. `CLAUDE_PLAN_GATE=off` overrides it, visibly. It
+  needs `jq`, and Git Bash on Windows. The model writes the approval marker and
+  `Bash` writes are not seen, so it catches drift and is no defence against
+  intent. Its fixtures, `scripts/tests/plan-gate.sh`, run in a CI job of their
+  own. Opting in and the limits: `guide/install.md`, *Plan gate*.
 - **The two linters CI runs now prove they can still fail** (#48). shellcheck
   comes with the runner image, and so does PSScriptAnalyzer (1.25.0 on the
   ubuntu 26.04 image 20261214), which the job upgrades from PSGallery only when
@@ -57,6 +68,18 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Changed
 
+- **A `plan-gates` plan now carries its approval in a fixed line** (#35), in
+  every project, opted in or not. Step 5 opens the plan with a shipped header,
+  `Status: draft`. Step 6 sets `Status: approved` and quotes the user's own
+  approval, which a standing unattended instruction is not. A re-plan goes back
+  to `draft`; step 12, an abort, a split or any earlier stop sets
+  `Status: closed`. An early stop or a re-plan drops the quoted line, while
+  step 12 keeps it as the record of who approved what shipped. A gate deny on a
+  Skip or Light change needs only that header and a one-line Goal, with no panel.
+  The escape list takes its definition of a plan file from the header of
+  `plan-gate.sh`, so it now means `.md` files only.
+- **The design note *Why no hooks?* is now *Why only one hook?*** (#35), with
+  why the plan gate ships and what it does not defend.
 - **`plan-gates` fix loops now converge.** A run on one shell script went five
   review passes and six fix loops without finishing: every `scope: fix`
   finding blocked at any severity, the full panel re-read the whole change at

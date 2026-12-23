@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "onFailure": "block",
+            "command": "[ \"${CLAUDE_PLAN_GATE:-}\" = off ] && { printf '%s\\n' '{\"systemMessage\":\"plan gate OFF for this session (override set)\"}'; exit 0; }; p=; set -f; IFS=:; for d in $PATH; do case $d in /*) p=$p${p:+:}$d;; esac; done; unset IFS; set +f; PATH=${p:-/usr/bin:/bin}; case ${HOME:-} in /*) ;; *) echo \"plan gate: HOME is not an absolute path, so the gate script is not looked up; ask the user (guide/install.md, Plan gate)\" >&2; exit 2;; esac; s=\"$HOME/.claude/skills/plan-gates/plan-gate.sh\"; [ -f \"$s\" ] || { echo \"plan gate: the gate script is missing; ask the user (guide/install.md, Plan gate)\" >&2; exit 2; }; v=$(sh \"$s\") || { rc=$?; [ \"$rc\" -eq 2 ] || echo \"plan gate: the gate script failed (exit $rc); ask the user (guide/install.md, Plan gate)\" >&2; exit 2; }; [ \"$v\" = allow ] || { echo \"plan gate: the gate script did not print the allow verdict; ask the user (guide/install.md, Plan gate)\" >&2; exit 2; }"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -19,7 +19,7 @@ belong there — it belongs in this file. Treat the same way: `settings.json`,
 ## Commands
 
 There is **no test framework and no build**. CI is two workflows.
-`.github/workflows/ci.yml` is twelve jobs, mostly inline script blocks (the
+`.github/workflows/ci.yml` is thirteen jobs, mostly inline script blocks (the
 Windows drift job is a two-leg matrix, Windows PowerShell 5.1 and PowerShell 7,
 and its steps are PowerShell).
 `.github/workflows/smoke.yml` is two: it calls `ci.yml` weekly, on dispatch and
@@ -28,8 +28,8 @@ succeeded and the leak job scanned (a PR may report a skip). A scheduled or
 dispatched run also keeps a failure issue per ref: opened or commented on when
 red, closed when green. Read the comment above `workflow_call:` in `ci.yml` before adding a job `if:`, a secret, a
 permission or a `concurrency:` group there.
-The leak guard's, the `bug-hunter` recipe's and the smoke verdict's fixtures are
-their own `scripts/tests/*.sh` suites, where shellcheck can see them. Of the
+The leak guard's, the plan gate's, the `bug-hunter` recipe's and the smoke
+verdict's fixtures are their own `scripts/tests/*.sh` suites, where shellcheck can see them. Of the
 fixture blocks that were in `ci.yml`, a checker whose fixtures live in
 `scripts/tests/<suite>.d/` has moved (`ls -d scripts/tests/*.d` lists them) and
 the rest are still inline.
@@ -45,11 +45,12 @@ Everything below runs from the repo root.
 # CI's runner shellcheck is the authoritative one: a distro shellcheck (e.g. 0.9.0) can report more or
 # fewer findings. `pip install 'shellcheck-py==0.11.0.1'` matches the runner image, which
 # measured 0.11.0 on 2026-12-22 (the image moves; its canary's ok line names the version).
-env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh
+env -u SHELLCHECK_OPTS shellcheck -x install.sh scripts/*.sh scripts/tests/*.sh scripts/tests/*.d/*.sh skills/*/*.sh
 bash scripts/tests/shellcheck-canary.sh    # shellcheck can still fail (CI runs it before the lint); SHELLCHECK=<file> points it at a stub
 
 # Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= / SMOKE_YML= / CI_YML= point one at a mutant)
 bash scripts/tests/leak-check.sh
+bash scripts/tests/plan-gate.sh             # skills/plan-gates/plan-gate.sh and the hook fragment as shipped (needs jq); PLAN_GATE= / PLAN_GATE_HOOK= / SKILL_MD= / INSTALL_MD= point it at a mutant
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
 bash scripts/tests/smoke-verdict.sh         # tests smoke.yml's verdict and issue steps and ci.yml's leak scan step as shipped (needs jq and sha256sum)
 bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
@@ -138,7 +139,10 @@ suite checks out with `persist-credentials: false`, while a local run has your
 whole environment. The smoke verdict suite runs shell taken from
 `.github/workflows/smoke.yml` and `.github/workflows/ci.yml`, so read those
 files too: its `gh` is a stub found first on `PATH`, not a sandbox, and a block
-can still reach your real `gh` and its credentials. The same holds for
+can still reach your real `gh` and its credentials. The plan gate suite runs
+the command line in `skills/plan-gates/plan-gate-hook.json`, the script beside
+it, and the first `bash` block under `### Opt a project in` in `guide/install.md`
+(the opt-in cases run it in scratch repos), so read those too. The same holds for
 `scripts/psscriptanalyzer-lint.ps1` and
 `scripts/tests/psscriptanalyzer-canary.ps1`. PSScriptAnalyzer also discovers a
 `PSScriptAnalyzerSettings.psd1` beside a linted file, which can exclude rules or
@@ -170,6 +174,7 @@ Four layers, each with a single source of truth. Most mistakes here are
   plan → gate → commit sequence; `test` holds the testing pass; `example-skill`
   is the copy-me template. `plan-gates` deliberately does **not** restate the
   critics' output schemas — the agent files own those.
+  `skills/plan-gates/` also ships `plan-gate.sh` and its hook fragment, which must stay in the skill directory (the fragment's path and the installers' whole-directory link depend on it).
 - **`agents/*.md`** — the subagents, each with a `tools:` allowlist, a `model:`
   pin, and its own findings schema. No agent is granted a spawn tool; that
   omission is the nesting control.
@@ -187,12 +192,29 @@ Four layers, each with a single source of truth. Most mistakes here are
   installer**, so anything that needs them (e.g. the `plan-gates` run-stats step) must point
   at the clone, not `~/.claude`.
 
-Two cross-layer rules worth knowing before editing:
+Three cross-layer rules worth knowing before editing:
 
 - `scripts/run-stats.example.md` is the **single source of truth for the
   run-stats key list**. Change it first, then `run-stats.sh`, then the
   `plan-gates` skill. CI parses that example as its fixture, so a key rename
   that misses the parser fails the build.
+- The header of `skills/plan-gates/plan-gate.sh` is the **one owner of the
+  approval marker**; the `plan-gates` skill writes it. The plan gate suite binds
+  that prose, so rewording it can fail CI:
+  - **Headings:** the step titles *Reconcile critiques*, *Write the plan file*,
+    *Stop for approval*, *Fix loop*, *Commit per plan-item* and *Commit the
+    record*; `## Phase 1` and `## Phase 2`; and `## Plan gate` and
+    `### Opt a project in` in `guide/install.md`.
+  - **Backticked spans:** `Status:` in those steps and in the opening paragraphs
+    under the two Phase headings; `Approved by:` in steps 6 and 9.
+  - **Fixed phrases:** step 12 opens
+    `**Commit the record.** First set the plan's marker to`, and step 6 says a
+    standing instruction to work unattended is not one.
+  - **Structure:** step 5 holds no fenced block but the header (`# <title>`,
+    `Status: draft`); the steps keep the `N. **Title` form, which is how the
+    suite finds them; and the opt-in block, the first `bash` block under its
+    heading, has exactly one `p=/path/to/project` line, which the opt-in cases
+    replace before they run it.
 - Both installers **discover `agents/*.md` and `skills/*/` dynamically** — adding
   one needs no installer edit. It does need a documentation mention (below).
 
