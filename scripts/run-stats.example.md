@@ -63,6 +63,7 @@ escaped_late: 0
 agents_spawned: 11
 gates_failed: 2,4
 escalated_from: none
+verdicts: P4/B1
 ```
 
 ## The keys
@@ -85,6 +86,7 @@ escalated_from: none
 | `gates_failed` | Which of gates 1–5 needed a fix loop: `none`, `pending`, `unknown`, or a list such as `2,4`. It is a list of gate numbers, not a count — `2` means gate 2 looped. Spaces around commas are ignored, brackets are dropped, order is normalised and duplicates collapsed, so `[4, 2]` reads as `2,4`. Each gate is listed once however many loops it took. Gate 5's re-verification counts as Gate 5, not as a second failure of gates 3–4. A report-validity re-run or stop (`plan-gates`), a `not reviewed` included, is not a fix loop and is not listed here. It is a dimension, not a ratio counter: apart from `pending`, it never excludes a run from the ratios. A value that is none of those is reported on its own line. Seeded `none`; on the first fix loop *replace* `none` with that gate, on later loops append (`none,2` is not a valid value). | each fix loop |
 | `gates_failed_first_pass` | **Legacy only.** The older count of gates that needed a fix loop. Old blocks keep parsing and show as `n=2` in the GATES column; new blocks don't write it. | never — omit |
 | `escalated_from` | The gear the task *started* at if it moved up (`skip`, `light`); `none` if it started where it finished. | plan written |
+| `verdicts` | The computed review verdicts of the plan's passes, full gear only: `P<n>/B<n>` (passes that ended PASS / BLOCKED; each `n` a non-negative integer), `none` (no final pass under that name) or `unknown`. Copy, don't count: it is what follows `verdicts: ` on the stdout of `sh "$HOME"/.claude/skills/plan-gates/review-verdict.sh tally --plan <plan>` (that script's header owns the output, under TALLY), where `<plan>` is the plan file's name without `.md`, date included (not the `slug` key), the same value every `open` of this plan used. If that is not exactly one `verdicts:` line, write `unknown`. At plan written it is the tally copy, or `none` when `open` answered not opted in. The tally is cumulative, so each copy replaces the last one: edit the existing line in place (of a repeated key the last wins, silently, for every key) and never add values up. It is computed from the stored verdicts, so on resume copy it again rather than write `unknown`. A dimension, not a ratio counter: no value of it, `pending` included, excludes a run from anything. An absent key reads as `none`, so older blocks stay valid. The parser lists any other value, and the line itself on a light or bad-gear block. | plan written, then each `close` of a review pass, and at close |
 
 All `findings_*` keys dedupe across reviewers the way `findings_plan_actioned` says: a finding raised by several reviewers in the same pass counts once, at the highest grade any gave it, with an `also raised by:` line under it in the critiques (the diff-stage critiques for `findings_diff_*`).
 
@@ -175,8 +177,9 @@ after merge` line when that sum is above 0. Procedure:
 - `none` — knowably empty.
 - `pending` — **not reached yet**. Any key holding it keeps the run out of the
   ratios (both numerator and denominator) and lists it as still pending,
-  unfinished or abandoned. Closing a run resolves every `pending` to a real
-  value or `unknown`.
+  unfinished or abandoned (`escaped_late` and `verdicts` are exempt: there it
+  is only a value the parser lists as wrong). Closing a run resolves every
+  `pending` to a real value or `unknown`.
 - `unknown` — **not knowable**. Write this rather than guessing. A run whose
   counters aren't all integers is dropped from the ratios **entirely** — both
   numerator and denominator — and reported as excluded. Leaving a counter out,
