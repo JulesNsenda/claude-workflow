@@ -53,7 +53,8 @@ once the fix is in. The gate is a hook a project opts into: *Plan gate* in
    can challenge it.
    Large runs are where review stops converging and fix loops multiply.
 3. **Adversarial panel — at least 3 critics, in parallel** (single message,
-   one `Agent` call each). Two are mandatory and predefined:
+   one `Agent` call each). In an opted-in project, run `open` first (*Computed
+   verdict* below). Two are mandatory and predefined:
    - **`security-critic`** — always runs.
    - **`architecture-critic`** — always runs.
 
@@ -92,6 +93,36 @@ once the fix is in. The gate is a hook a project opts into: *Plan gate* in
    critic's brief, the two predefined critics included — subagents can't
    invoke skills. Critics blind to the house conventions were observed
    (uncontrolled) to reject far more of their own findings.
+
+   **Computed verdict — open the pass before the spawn.** In a project that
+   opted in (*Review verdict* in `guide/install.md` in the claude-workflow
+   clone), the harness captures the reports of `security-critic`,
+   `architecture-critic` and `bug-hunter`; `review-verdict.sh`, beside this
+   file, judges them, and its header owns the contract. Run its commands only
+   like this, by the hook's own path:
+
+   ```bash
+   case ${HOME:-} in /*) if [ -e "$HOME"/.claude/skills/plan-gates/. ]; then command -p sh "$HOME"/.claude/skills/plan-gates/review-verdict.sh open plan --plan <plan>; else echo 'review-verdict: no plan-gates link: not opted in' >&2; (exit 3); fi ;; *) echo 'HOME is not absolute' >&2; false ;; esac
+   ```
+
+   `<plan>` is defined in step 5, so settle the plan file's name now. Add
+   `--effort xhigh` whenever the two critics are spawned at `xhigh` above (and
+   the user has not lowered it). A run is opted in once any `open` of it exits
+   0; from plan written on its ledger's `verdicts` is then not `none`, which is
+   how a resumed session tells. Exit 3 before that: not opted in — run as today
+   for the whole run, with no `open` or `close` again and `verdicts: none`. Any
+   other exit is blocked, and so, in an opted-in run, is exit 3 or a missing
+   script: stop and ask the user, and never rewrite its `verdicts` to `none`.
+   An exit 3 with the `no plan-gates link` line (the plugin route, or a link a
+   moved clone left dangling) is blocked too where the project's
+   `.claude/settings.local.json` names `review-verdict.sh`. If the user answers
+   a blocked opted-in `open` with "go on", the rest of the run is uncomputed: no
+   more `open` or `close`, `verdicts` keeps its last tally copy, and the
+   critiques say why. In an opted-in run, never copy a `tally` that answers
+   `none`, or a `P` or `B` count below the ledger's: stop and ask the user
+   (records lost, another machine or `HOME`, or a different `<plan>`).
+   Run `open` alone, in its own message, before any spawn; within a pass,
+   re-spawn a reviewer, never resume it.
 4. **Reconcile critiques into a final plan.** Where critics disagree, surface
    the disagreement and pick a side, briefly stating the deciding factor — do
    not paper over conflicts. Triaging low-value findings out is the session's
@@ -136,9 +167,38 @@ once the fix is in. The gate is a hook a project opts into: *Plan gate* in
      (Gate 2 records it). An empty findings list or an explicit "no issues"
      is a result.
 
+   **Computed verdict — close the pass** (opted-in runs; plan and diff stages
+   alike). Run `close` (step 3's command line) only after every reviewer of the
+   pass has returned. The three named reviewers pass only on exit 0 **with** the
+   line `verdict: PASS`; any other output or exit is `BLOCKED` (the header's
+   VERDICT and REPORT RULES). `PASS` judges neither model nor findings, so the
+   validity rules above and the triage still apply; task-fit critics and
+   built-ins are judged as before. On `BLOCKED`, the first that applies:
+   - A not-reviewed status, or a `reason:` naming `not reviewed` or a `lost
+     stop`: the waive-or-abort stop above. A waiver never turns a pass into
+     `PASS`: the run goes on past it only on the user's own message, and
+     `--waived` on the next pass that requires the reviewer waives only that
+     carry-over (never a name the user has not waived).
+   - Only `missing`, `effort` or `report` statuses and no `reason:` line: re-run
+     once, naming in `--require` every reviewer whose status is not `ok`; still
+     `BLOCKED` is the same stop.
+   - Anything else (any other `reason:`, `no open pass` included, no `verdict:`
+     line, a crash, no output): stop and ask the user.
+
+   Every later spawn of a named reviewer (a re-run, a re-check, a re-plan) has
+   its own pass: `open recheck --require <those re-run>`, alone, then spawn,
+   then `close`. Keep the `--effort xhigh` of the pass it repeats, none where
+   the reviewers run at their pins (Phase 2 step 9). After each `close`, once the plan
+   file exists, copy `tally --plan <plan>` into the ledger's `verdicts`, as that
+   key's row says and step 3 allows.
+
    None of this is a fix loop.
 5. **Write the plan file** to `docs/plans/YYYY-MM-DD-<slug>.md` (date from
-   `currentDate`, not a guess), containing: **Goal** (as numbered cases),
+   `currentDate`, not a guess; a slug of letters, digits, `.`, `_` and `-`, at
+   most 53 characters). That file name without `.md`, date included, is
+   `<plan>`, the `--plan` value of every `review-verdict.sh` command — not the
+   ledger's `slug` key — and the cap keeps it within the 64 characters `--plan`
+   takes. The file holds: **Goal** (as numbered cases),
    **Approach**,
    **File-level changes** (a concrete checklist), **Risks & open questions**,
    **Threat model and out of scope** (from the draft, as the panel left it; a
@@ -193,7 +253,12 @@ Models switch automatically per phase: the main session stays frontier
 Resuming in a new session? Read the plan's Run stats block first. Keys still
 `pending` stay `pending`; only a key whose checkpoint has already passed
 without being written becomes `unknown`, never `0`, and a running total that
-has become `unknown` stays `unknown`.
+has become `unknown` stays `unknown`. In an opted-in run `verdicts` is the
+exception: it is computed, so copy it from `tally` again (Phase 1 step 3 says when not
+to). A new session id (a fork, a fresh start; `/clear` is unmeasured) has no
+open pass: open again before a spawn, in either phase (the old one is never
+counted). A `not reviewed` the user has not waived, recorded in the critiques,
+still stands: ask before going on.
 
 1. **Optionally drive with `/goal`** (built-in, v2.1.139+; the user types it —
    hand them the line to paste). Its evaluator is a fast model that doesn't
@@ -229,7 +294,10 @@ has become `unknown` stays `unknown`.
    change is empty (already done? outside the repo?). Then walk the change
    against the plan file item by item: every change made? matches the
    approach? anything derailed? Pass/fail per item.
-4. **Gate 2 · Adversarial diff review.** Launch every `Agent`-spawned reviewer
+4. **Gate 2 · Adversarial diff review.** In an opted-in run, on a plan-item's
+   first pass, first open a `diff` pass, alone (Phase 1 step 3's command with
+   `open diff`, the same `--effort` rule, and the `--waived` of any waiver still
+   owed), and close it as Phase 1 step 4 sets out. Launch every `Agent`-spawned reviewer
    **in one message**, as the plan panel does, with the `/code-review` skill
    launched alongside (it runs as a background agent — see
    `guide/harness.md` in the claude-workflow clone). Who runs, on the actual diff — bugs live in
@@ -385,8 +453,8 @@ has become `unknown` stays `unknown`.
    the plan as an `escape: <category> — <one line>` line (exact format and
    category list: `scripts/run-stats.example.md`).
 
-   **A fix-loop pass is a re-check, not a fresh Gate 2.** A Gate 2 re-opened by
-   step 8 runs as one too.
+   **A fix-loop pass is a re-check, not a fresh Gate 2** (opted in: its pass is
+   a `recheck`, Phase 1 step 4). A Gate 2 re-opened by step 8 runs as one too.
    - **Who:** the reviewers whose findings the fix actions (`bug-hunter`
      stands in for `/code-review`, `security-critic` for `/security-review`),
      plus `bug-hunter` when the fix changed anything the project runs or loads
@@ -440,7 +508,11 @@ has become `unknown` stays `unknown`.
    empty temp directory and run `scripts/run-stats.sh` from the same clone as
    step 5 (never the current project) on that directory. The close is done only when the
    output says `Ratios over 1 complete run(s).`, nothing follows the
-   `dropped without individual reasons` line, and stderr is empty. Then bring
+   `dropped without individual reasons` line, and stderr is empty. On an
+   opted-in run, run `tally --plan <plan>` again too: the plan's `verdicts` must
+   equal what follows `verdicts: ` on its stdout (`unknown` if that is not
+   exactly one line). On a mismatch (a missing key is one), copy the tally
+   value, unless Phase 1 step 3 says to stop on it, and note it in the critiques. Then bring
    the plan file up to date if scope legitimately changed, so the summary is written
    from the final record. Then add it to the plan file as `## Summary`. Its
    reader is someone who was not in the session and has not read the plan — a

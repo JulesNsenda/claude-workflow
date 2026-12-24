@@ -19,8 +19,10 @@ and a clone reads the tag.
 
 Minor: rules and report fields added for #42, `plan-gates` fix loops bounded,
 for #48 two linter canaries and a weekly smoke run that files an issue when
-it fails, and for #35 an opt-in plan gate hook; nothing renamed. The full-gear trigger, one `plan-gates` step and the
-fix-loop acceptance rule are replaced (see Changed and Removed).
+it fails, for #35 an opt-in plan gate hook, and for part of #36 (with #43) an
+opt-in computed review verdict: a new script, hook fragment, run-stats key and
+table column; nothing renamed. The full-gear trigger, one `plan-gates` step and
+the fix-loop acceptance rule are replaced (see Changed and Removed).
 
 ### Added
 
@@ -35,6 +37,26 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   `Bash` writes are not seen, so it catches drift and is no defence against
   intent. Its fixtures, `scripts/tests/plan-gate.sh`, run in a CI job of their
   own. Opting in and the limits: `guide/install.md`, *Plan gate*.
+- **A computed review verdict a project can opt into** (#36, #43).
+  `skills/plan-gates/review-verdict.sh`, with its capture hooks in
+  `skills/plan-gates/review-capture-hook.json` (`SessionStart`, `SubagentStart`,
+  `SubagentStop`), merged into the project's `.claude/settings.local.json`. The
+  harness captures the report, model and effort of each `security-critic`,
+  `architecture-critic` and `bug-hunter` run, outside the work tree, and the
+  script answers `PASS` or `BLOCKED`: a report that is missing, below the effort
+  floor, not reviewed or without its closing line blocks, as does anything the
+  script cannot read. It does not judge findings, the model, task-fit critics,
+  the built-in reviews or tests, and it catches drift, not intent. The shipped
+  `settings.json` is unchanged, so a project that has not opted in runs as
+  before. A plugin install has no `~/.claude/skills/plan-gates` link, so
+  plugin-route runs are not opted in and run as before (unless the project's
+  settings still name the capture script: then the run stops to ask). Needs `jq`, and Git Bash on Windows, where the three hooks are
+  unmeasured. Fixtures, `scripts/tests/review-verdict.sh`, run in a CI job of
+  their own. Opting in, taking a project out and cleaning up the records:
+  `guide/install.md`, *Review verdict*.
+- **A `verdicts` run-stats key** (#36): `none`, `unknown` or `P<n>/B<n>`, copied
+  from `review-verdict.sh tally`, listed in a new `VERDICTS` column and never a
+  ratio counter. A block without it reads as `none`, so older plans stay valid.
 - **The two linters CI runs now prove they can still fail** (#48). shellcheck
   comes with the runner image, and so does PSScriptAnalyzer (1.25.0 on the
   ubuntu 26.04 image 20261214), which the job upgrades from PSGallery only when
@@ -78,8 +100,15 @@ fix-loop acceptance rule are replaced (see Changed and Removed).
   Skip or Light change needs only that header and a one-line Goal, with no panel.
   The escape list takes its definition of a plan file from the header of
   `plan-gate.sh`, so it now means `.md` files only.
-- **The design note *Why no hooks?* is now *Why only one hook?*** (#35), with
-  why the plan gate ships and what it does not defend.
+- **`plan-gates` runs the computed verdict in an opted-in project** (#36): a
+  pass is opened before reviewers are spawned and closed after they return, a
+  waiver never turns a blocked pass into a passed one, and the ledger's
+  `verdicts` is copied from the script and checked again at close.
+- **A plan file's slug is restricted on every run**, opted in or not: letters,
+  digits, `.`, `_` and `-`, at most 53 characters, so that the dated file name
+  can name the verdict's passes.
+- **The design note *Why no hooks?* is now *Why so few hooks?*** (#35, #36), with
+  why the plan gate and the verdict's capture ship, and what they do not defend.
 - **`plan-gates` fix loops now converge.** A run on one shell script went five
   review passes and six fix loops without finishing: every `scope: fix`
   finding blocked at any severity, the full panel re-read the whole change at
