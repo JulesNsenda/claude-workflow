@@ -290,7 +290,7 @@ jobs:
         # A capture that stores what it should not, or a hook that blocks a
         # subagent's stop, looks fine in a session that never opted in. The
         # command line is extracted from the shipped fragment, so what is tested
-        # is what ships (needs jq, which the runner image has).
+        # is what ships (needs jq and git, which the runner image has).
         run: bash scripts/tests/review-verdict.sh
 
   smoke-verdict:

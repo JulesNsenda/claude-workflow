@@ -2,10 +2,12 @@
 
 Choices that look like omissions.
 
-<!-- Keeps links to this section's old heading, #why-no-hooks, working. -->
+<!-- Keeps links to this section's old headings, #why-no-hooks and
+     #why-only-one-hook, working. -->
 <a id="why-no-hooks"></a>
+<a id="why-only-one-hook"></a>
 
-## Why only one hook?
+## Why so few hooks?
 
 Hooks are the right tool for "must happen every time, zero exceptions" — but
 most need project-specific commands (there is no universal "run the suite"),
@@ -22,8 +24,11 @@ a per-project addition. Ask
 Claude to write one where it fits: *"add a Stop hook that runs `npm test` and
 blocks until green."*
 
-The one hook this repo does ship is the [plan gate](./install.md#plan-gate), and
-a project has to opt into it. It earns a script because the approval stop needs
+This repo does ship four hook entries, and a project has to opt into them: one
+for the [plan gate](./install.md#plan-gate) and three for the
+[review verdict](./install.md#review-verdict).
+
+The plan gate earns a script because the approval stop needs
 no project-specific command (it reads one line of a plan file), and because as
 an instruction it holds only while the model keeps to it: the failure is a model
 that drifts past the stop and starts editing. A `PreToolUse` deny is applied by
@@ -38,6 +43,20 @@ reads, and writes that bypass the file tools never reach the hook. It is there t
 catch drift, not an adversary, and the [gate audit](./gate-audit.md) grades the
 approval stop **Partial** for that reason. Everything that gets past it is listed
 in one place, [*What it does not gate*](./install.md#what-it-does-not-gate).
+
+The verdict's three entries (`SessionStart`, `SubagentStart`, `SubagentStop`)
+run one command, which only records: it always exits 0 and prints nothing. They
+earn their place because the report a reviewer returned, and the effort it ran
+at, are things the harness can attest and the session can only retell, and
+recording them needs no project-specific command either. The verdict itself is
+not a hook: the session runs the script, so running it is still an instruction.
+They are not wired in the shipped user settings for the plan gate's reason (on
+Windows without Git Bash, a `SubagentStop` hook that cannot run may keep every
+subagent running; not measured), and because only the full procedure opens and
+closes passes, so capture is of no use in a project that never runs it. This too
+catches drift, not intent: the header of
+[`review-verdict.sh`](../skills/plan-gates/review-verdict.sh) lists what it does
+not defend.
 
 A related question: could `sandbox.network.strictAllowlist` — "deny
 non-allowlisted hosts for sandboxed commands without prompting," per the

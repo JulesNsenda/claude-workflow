@@ -72,7 +72,10 @@ matched to the risk.
   review of the *diff* (bugs live in code, not plans), a dedicated test pass
   that must cover every change, and an end-to-end runtime check, plus an
   executing `bug-hunter` at the diff review and a final simplify gate. Nothing is
-  done until it's green, covered, and observed working.
+  done until it's green, covered, and observed working. A project can
+  [opt into a computed review verdict](./guide/install.md#review-verdict): the
+  harness captures the named reviewers' reports and a script, not the session's
+  reading of them, answers `PASS` or `BLOCKED`.
 - **Commit per plan-item**, then a plain-language change summary for the PR
   and durable lessons to memory as they surface, with a final sweep.
 - **Three gears — skip / light / full** — so rigor scales with risk instead of
@@ -89,7 +92,7 @@ Drawn as a flowchart, with the model tier of each step: [guide/workflow.md](./gu
 - [Measuring the workflow](./guide/run-stats.md): the run-stats ledger each full run keeps.
 - [Memory](./guide/memory.md): how the built-in memory is used.
 - [Install, uninstall and the plugin route](./guide/install.md), plus local, private overrides.
-- [Design notes](./guide/design-notes.md): why only one hook.
+- [Design notes](./guide/design-notes.md): why so few hooks.
 - [Gate audit](./guide/gate-audit.md): which gates fail when they did no work, and which still pass.
 - Making your own skill: copy [`skills/example-skill`](./skills/example-skill/SKILL.md); see [guide/install.md](./guide/install.md#making-your-own-skill).
 - [Maintaining this repo](./guide/maintaining.md): CI, repo hygiene, releases.

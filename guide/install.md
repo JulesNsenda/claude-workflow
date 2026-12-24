@@ -7,7 +7,7 @@ The [README](../README.md#quick-start) has the two-line version.
 | File | What it is |
 |---|---|
 | [`CLAUDE.md`](../CLAUDE.md) | Always-on rules Claude Code loads every session: the model-tier table, the three gears, and the hard rules. Deliberately small — the procedure lives in the skill below. |
-| [`skills/`](../skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](../skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure, and ships the opt-in [plan gate](#plan-gate) hook; [`test`](../skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](../skills/example-skill/SKILL.md) is a documented template. |
+| [`skills/`](../skills/) | On-demand [skills](https://docs.claude.com/en/docs/claude-code/skills). [`plan-gates`](../skills/plan-gates/SKILL.md) is the full plan → gate → commit procedure, and ships the opt-in [plan gate](#plan-gate) hook and [review verdict](#review-verdict) hooks; [`test`](../skills/test/SKILL.md) enforces the "test everything" pass; [`example-skill`](../skills/example-skill/SKILL.md) is a documented template. |
 | [`agents/`](../agents/) | [Subagents](https://docs.claude.com/en/docs/claude-code/sub-agents): the adversarial [`security-critic`](../agents/security-critic.md) and [`architecture-critic`](../agents/architecture-critic.md) (read-oriented tools, findings-only output), a diff-stage bug critic, [`bug-hunter`](../agents/bug-hunter.md), that reproduces defects by running code in a disposable copy (findings-only output), an [`implementer`](../agents/implementer.md) that builds strictly from the approved plan (no web/research tools), a [`test-runner`](../agents/test-runner.md) specialist, and an [`Explore`](../agents/explore.md) override pinned to the fast tier. (If your Claude Code version doesn't let a user agent shadow the built-in name, the environment route does not help: `CLAUDE_CODE_SUBAGENT_MODEL` alone — only a *default* since 2.1.251 — leaves the built-in Explore untouched, and adding `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (2.1.257) moves *every* subagent, the `opus`-pinned critics and this override included. Don't set it; a critic report whose `model:` line isn't `opus` is the sign to check your environment for it. Prefer the override file.) |
 | [`settings.json`](../settings.json) | Mostly permission hygiene: blocks the **Read tool** from secret paths (`.env*`, `secrets/`, `*.pem`/`*.key`, `~/.ssh`, `~/.aws`), denies the common force-push forms, asks before **every** push, allow-lists routine git commands. Plus one advisory behavioural default — `workflowSizeGuideline: small`, which asks Claude to aim under 5 agents in any *dynamic workflow* it writes. That is a different mechanism from this repo's own subagents, which it does not touch — and it is advice, not a cap. Setting it from a settings file needs ≥ 2.1.219 (`/config` has offered it since 2.1.202; both per the CHANGELOG, and the key is in the 2.1.340 binary). If you merge this file by hand, merge the `permissions` block first and independently: it is the part that is load-bearing. And note the direction the installer's symlink runs — once linked, upstream changes to this file land in your live config on `git pull`, so `cp -L` it to a real file if you want to gate that. |
 | [`.claude-plugin/`](../.claude-plugin/plugin.json) | Plugin manifest, so the skills + agents can also be loaded as a namespaced [plugin](https://docs.claude.com/en/docs/claude-code/plugins). |
@@ -104,7 +104,8 @@ modes accept the dry-run flag.
 
 A project you opted into the [plan gate](#plan-gate) keeps its entry, and with
 the script unlinked every edit there is denied: take the entry out of those
-projects first.
+projects first. [Review verdict](#review-verdict) entries left behind do nothing:
+their command line ends `exit 0` with or without the script.
 
 > **Windows notes:** `install.sh` deliberately **refuses to run under git-bash /
 > MSYS / Cygwin** — `ln -s` there silently *copies* instead of linking, which
@@ -126,8 +127,9 @@ stay yours — so the repo's `settings.json` permission rules (secret-file read
 denies, force-push denies, ask-before-push) are not applied; copy its
 `permissions` block over if you want them. The symlink
 installer remains the full-fidelity path; the plugin is the low-commitment one.
-The opt-in [plan gate](#plan-gate) needs the symlink install too: its entry runs
-the script under `~/.claude/skills/`, which a plugin load does not create.
+The opt-in [plan gate](#plan-gate) and [review verdict](#review-verdict) need
+the symlink install too: their entries run scripts under `~/.claude/skills/`,
+which a plugin load does not create.
 **Pick one path, not both** — loading both registers every skill and agent twice
 (once bare, once plugin-namespaced).
 
@@ -379,6 +381,215 @@ Cases where the root is not the one you would pick:
 - A repository's own config can move the root (`core.worktree`).
 - A `docs` or `docs/plans` symlink: plans in a target outside the root count; with
   a target inside it, the first plan cannot be written.
+
+## Review verdict
+
+Opt-in hooks, wired per project, that let a script and not the session's reading
+of the prose say whether the required reviews are in. The harness captures the
+report and the effort of each `security-critic`, `architecture-critic` and
+`bug-hunter` run, and the session asks the script for `PASS` or `BLOCKED`
+([how it decides](./workflow.md#the-computed-review-verdict-opt-in)). A project
+that has not opted in carries no hook and runs as before.
+
+The rules are in the header of
+[`review-verdict.sh`](../skills/plan-gates/review-verdict.sh); the
+[`plan-gates`](../skills/plan-gates/SKILL.md) procedure says when it is run.
+
+**It needs:**
+
+- The symlink install, as the plan gate does: the hooks and the session both run
+  `~/.claude/skills/plan-gates/review-verdict.sh`.
+- `jq`, on the `PATH` of the hooks and of the session's `Bash` tool.
+- `open`, `close` and `tally` run in the `Bash` tool and use
+  `~/.local/state/claude-workflow/`, which `open` and `close` write to. A
+  sandboxed `Bash` must allow that path, or every pass is blocked.
+- git 2.31 or later for the block below, which uses it to keep the entry out of
+  git. The script itself runs no git.
+- On Windows, Git Bash as well. The three hooks are unmeasured there: a hook that
+  cannot run its command line may be read as blocking, which for `SubagentStop`
+  keeps every subagent running.
+- A reviewer report that is the subagent's last message. Hosted sessions, where
+  a report comes back through a tool call instead, are unmeasured and may block
+  every pass.
+
+### Opt a project into the verdict
+
+The entries go in `.claude/settings.local.json` and nowhere else, so that they
+are yours alone and no teammate runs them unasked. Which sessions they cover is
+as for [the plan gate](#opt-a-project-in). Paste this from the clone, with your
+project in the first line:
+
+```bash
+p=/path/to/project
+if [ ! -d "$p" ]; then
+  echo "NOT opted in: no directory '$p'" >&2
+elif git -C "$p" ls-files --error-unmatch .claude/settings.local.json > /dev/null 2>&1; then
+  echo "NOT opted in: $p/.claude/settings.local.json is tracked by git, so a commit would take these hooks to whoever pulls it; it was not changed" >&2
+else
+  h=skills/plan-gates/review-capture-hook.json
+  f=$p/.claude/settings.local.json
+  merged=
+  why=
+  mkdir -p "$p/.claude"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    t=$(mktemp "$f.XXXXXX") &&
+      jq --slurpfile h "$h" 'reduce ($h[0].hooks | keys_unsorted[]) as $e (.; .hooks[$e] = ((.hooks[$e] // []) - $h[0].hooks[$e] + $h[0].hooks[$e]))' "$f" > "$t" &&
+      { [ -s "$t" ] || { why='it holds no JSON, so write {} into it first'; false; }; } &&
+      mv "$t" "$f" && merged=1
+    [ -n "$merged" ] || rm -f "$t"
+  else
+    cp "$h" "$f" && merged=1
+  fi
+  if [ -n "$merged" ]; then
+    for s in "$f" "$p/.claude/settings.json"; do
+      [ ! -f "$s" ] || jq -r --arg s "$s" '(if .disableAllHooks == true
+          then "WARNING: disableAllHooks is true in \($s), so no report will be captured" else empty end),
+        (.env // {} | keys[]
+          | select(. == "HOME" or . == "PATH" or . == "CLAUDE_WORKFLOW_JQ" or . == "CLAUDE_CODE_SESSION_ID")
+          | "WARNING: env.\(.) is set in \($s), and the verdict depends on it")' "$s"
+    done
+    if x=$(git -C "$p" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null); then
+      mkdir -p "${x%/*}"
+      [ -z "$(tail -c1 "$x" 2>/dev/null)" ] || echo >> "$x"
+      l=/$(git -C "$p" rev-parse --show-prefix | sed 's/[][*?\\]/\\&/g').claude/settings.local.json
+      grep -qxF "$l" "$x" 2>/dev/null || printf '%s\n' "$l" >> "$x"
+      git -C "$p" check-ignore -q .claude/settings.local.json ||
+        echo "WARNING: $f is not ignored by git, so a commit can take these hooks to whoever pulls it"
+    else
+      echo "note: $p is not in a git work tree, so nothing was excluded"
+    fi
+  else
+    echo "NOT opted in: $f was not changed${why:+: $why}" >&2
+  fi
+fi
+```
+
+It merges, and treats a file or link it cannot merge, as
+[the plan gate's block](#opt-a-project-in) does. The entry is kept out of git
+through `info/exclude`, by its path from the top of the work tree, and the block
+warns if git still does not ignore the file, as when a `.gitignore` re-includes
+it. An exclude does nothing for a file git already tracks, so the block refuses
+that one and changes nothing.
+
+It also warns when `disableAllHooks` is true, or an `env` block sets `HOME`,
+`PATH`, `CLAUDE_WORKFLOW_JQ` or `CLAUDE_CODE_SESSION_ID`, on which the hooks and
+the session must agree. These checks run once, with the block, and read the
+project's `.claude/settings.local.json` and `.claude/settings.json` only: user
+settings, managed settings and the shell that launches Claude Code are not
+checked. After a `git pull` of the clone, compare the merged entries with
+the drift report, as under [*Check it*](#check-it), giving it
+`skills/plan-gates/review-capture-hook.json`.
+
+### Check the capture
+
+The opt-in applies at the next session start or subagent event: the harness
+reloads hooks when `settings.local.json` changes (measured 2.1.357). Start a
+**new** session in the project, so that nothing runs before the first of them,
+and ask Claude to run this with its `Bash` tool (from your own terminal there is
+no session id, and the answer is always "not opted in"):
+
+```bash
+case ${HOME:-} in /*) command -p sh "$HOME"/.claude/skills/plan-gates/review-verdict.sh open plan --plan capture_check ;; *) echo 'HOME is not absolute' >&2; false ;; esac
+```
+
+`open` printing `pass: p1` and exiting 0 is the check that capture is wired.
+`review-verdict: not opted in` (exit 3) means it is not. There is nothing to
+close: the next `open` in that session abandons the pass, and as `tally` counts
+by plan name, only a tally of `capture_check` ever sees it. This shows that the
+capture hooks loaded, not that all three entries are there: with a `Subagent`
+one missing, every reviewer reads as `missing` at the first real `close`.
+
+### Take a project out
+
+Remove the three entries, the ones whose command runs `review-verdict.sh capture`
+under `SessionStart`, `SubagentStart` and `SubagentStop`, and **start a new
+session**. A session that had the hooks keeps its marker in the records, which
+outlives them: resumed, or still open, it counts as opted in while nothing is
+captured, so every pass there is `BLOCKED`. `disableAllHooks` added mid-session
+does the same. Deleting that session's whole `reviews/<session_id>/` also works,
+but drops its verdicts and its carry-over.
+
+### Clean up old records
+
+The records are under `~/.local/state/claude-workflow/reviews/`, one directory
+per session, holding the reviewers' full reports. A report may quote a secret
+from the code, or a weakness you have not fixed, so how long you keep the records,
+and what backs them up, matter. Nothing removes them.
+
+Removing a session shrinks `tally`, which the ledger of a run still open is
+checked against, and ends the carry-over for a session you resume later. So
+remove only sessions whose plans are all finished. A plan is finished when its
+marker is `Status: closed` **and** an `Approved by:` line is still in its header,
+above the first `## ` heading: a run that shipped keeps that line, one that was
+paused loses it. The header of
+[`plan-gate.sh`](../skills/plan-gates/plan-gate.sh) owns the marker rule.
+
+With **no Claude Code session open**, and every project that uses the verdict
+listed in the `for d` line by its absolute path, this prints the sessions that
+are older than 30 days and hold no pass of an unfinished plan. It runs under
+`bash`, whatever your shell is, because zsh aborts on a glob that matches
+nothing:
+
+```bash
+bash <<'EOF'
+cd "$HOME/.local/state/claude-workflow/reviews" || exit
+find . -mindepth 1 -maxdepth 1 -type d -mtime +30 | while IFS= read -r s; do
+  keep=
+  { [ -r "$s" ] && [ -x "$s" ]; } || keep=1
+  for q in "$s"/p*; do
+    [ -d "$q" ] || continue
+    { [ -r "$q" ] && [ -x "$q" ]; } || keep=1
+    [ -e "$q/pass.json" ] || continue
+    plan=$(jq -r .plan "$q/pass.json") || keep=1
+    plan=$(printf '%s\n' "$plan" | tr -d '\r')
+    [ "$plan" != capture_check ] || continue
+    found=
+    for d in /path/to/project /path/to/another; do
+      m=$d/docs/plans/$plan.md
+      { [ -f "$m" ] && [ ! -L "$m" ]; } || continue
+      found=1
+      hdr=$(sed '/^## /q' "$m" | tr -d '\r')
+      { [ "$(printf '%s\n' "$hdr" | grep '^Status:' | head -n 1)" = 'Status: closed' ] &&
+        printf '%s\n' "$hdr" | grep -q '^Approved by:'; } || keep=1
+    done
+    [ -n "$found" ] || keep=1
+  done
+  [ -n "$keep" ] || printf '%s\n' "$s"
+done
+EOF
+```
+
+It only prints. To remove what it listed, run it again with the last `printf`
+line replaced by `[ -n "$keep" ] || rm -rf -- "${s:?}"`. A pass whose plan file
+is in none of the listed projects keeps its session; the
+[capture check](#check-the-capture)'s pass counts as no pass. Sessions of plans
+closed without approval, abandoned or paused, are kept: remove them by hand once
+you decide.
+
+### A corrupt record
+
+A `pass.json` that cannot be parsed, in a pass that has a verdict, makes `tally`
+answer `verdicts: unknown` for **every** plan, in every session, and a new
+session does not clear it. This lists them, and finds this cause only: for any
+other, `tally` says on stderr which it met (the script's header, under TALLY,
+lists them).
+
+The `jq` filter below is a copy of the one `tally` reads `plan` with in
+`review-verdict.sh`; change them together.
+
+```bash
+for f in "$HOME"/.local/state/claude-workflow/reviews/*/p*/pass.json; do
+  [ -e "${f%/*}/verdict" ] || continue
+  jq -es '
+    def alnum: (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122);
+    def made_of(ok; most): type == "string" and (explode | length >= 1 and length <= most and all(.[]; ok));
+    def slug: made_of(alnum or . == 95 or . == 45 or . == 46; 64);
+    length == 1 and (.[0].plan | slug)' "$f" > /dev/null 2>&1 || printf '%s\n' "$f"
+done
+```
+
+The remedy is to delete that session's `reviews/<session_id>/`, with the loss
+described above, and to start a new session if it is still open.
 
 ## Local, private overrides
 

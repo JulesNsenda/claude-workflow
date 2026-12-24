@@ -65,3 +65,37 @@ The authoritative version is split across the documented primitives:
 rules), the [`plan-gates`](../skills/plan-gates/SKILL.md) skill holds the exact
 phases and gates, and the critics live in [`agents/`](../agents/). This summary
 is deliberately loose so it drifts as little as possible.
+
+## The computed review verdict (opt-in)
+
+By default the session reads each reviewer's report and decides whether the
+review is in. A project that
+[opts in](./install.md#review-verdict) has that decision computed for the three
+named reviewers, `security-critic`, `architecture-critic` and `bug-hunter`: the
+harness captures each one's report, and the model and effort it ran at, and
+[`review-verdict.sh`](../skills/plan-gates/review-verdict.sh) judges them. The
+session asks for the verdict; it does not write what is judged.
+
+- **A round of review is a pass**, opened before the reviewers are spawned and
+  closed after all of them have returned: `plan` for the panel, `diff` at Gate
+  2, `recheck` for whoever is run again.
+- **`PASS` or `BLOCKED`, nothing else.** Every required reviewer needs a report
+  in the pass with complete outcome lines at the effort floor; the script's
+  header has the rules. The model is printed, not judged.
+- **`PASS` is not "no findings".** It says the reports are there and complete.
+  The session still triages what they say.
+- **Carry-over and waivers.** A `not reviewed` or a lost report follows the plan
+  into later passes, and only your own message waives it (the script's header
+  has the rules).
+- **The ledger.** The run-stats key `verdicts` is copied from the script, not
+  tallied by the session; its row in the
+  [format doc](../scripts/run-stats.example.md) says what the values mean.
+
+The `plan-gates` skill says when a run counts as opted in (the plugin route
+included) and when it stops to ask you.
+
+The [`plan-gates`](../skills/plan-gates/SKILL.md) skill says what to do on each
+outcome. The verdict covers those three reports only: not task-fit critics, the
+built-in reviews, triage, conformance or tests. It catches drift, not intent: a
+session that never runs it, or edits its records, is not stopped
+([gate audit](./gate-audit.md)).

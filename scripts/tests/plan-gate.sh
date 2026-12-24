@@ -23,11 +23,23 @@
 # each marker line the skill says to set (steps 4, 6, 9, 10 and 12, and the
 # opening paragraph of each phase). Two sentences that no marker carries are held
 # to a fixed phrase: step 12 closes BEFORE it commits, and step 6's "a standing
-# instruction to work unattended is not one". That is all that is bound: the
-# marker spans and those two phrases, not what every instruction around them
-# means. SKILL_MD=<file> reads another copy of it, and
-# INSTALL_MD=<file> another copy of guide/install.md, whose "Plan gate" heading
-# the deny messages name.
+# instruction to work unattended is not one". The skill-stage-* cases bind the
+# reviewers that step 3 and Gate 2 always spawn to the ones review-verdict.sh
+# requires at those stages (its header, under STAGES), skill-verdict-path the
+# script path in step 3's command to the one review-capture-hook.json runs, and
+# skill-reason-words the two substrings step 4 routes a BLOCKED pass on to
+# review-verdict.sh's `reason:` messages and to step 4's first BLOCKED bullet.
+# The skill-link-* cases run step 3's command line itself, with a plan name for
+# `<plan>`, under `sh -c` in scratch HOMEs, where the script it may run is a stub:
+# what it answers with no plan-gates link, a dangling one, one with no script, and
+# a relative HOME; that it probes the directory it runs the script from; and that
+# step 3's prose names its `no plan-gates link` line. That is all that is bound:
+# the marker spans, those two phrases, those two lists, that command line and that
+# phrase, and those two substrings, not what every instruction around them means. SKILL_MD=<file> reads
+# another copy of it, REVIEW_VERDICT=<file> another copy of review-verdict.sh,
+# REVIEW_CAPTURE_HOOK=<file> another copy of its fragment, and INSTALL_MD=<file>
+# another copy of guide/install.md, whose "Plan gate" heading the deny messages
+# name.
 #
 # The opt-in-* cases run that file's block under "Opt a project in", as shipped
 # but for its `p=` line, the way bug-hunter-recipe.sh runs the agent's block: it
@@ -161,6 +173,28 @@
 #   M93 the empty-result guard removed                            opt-in-empty
 #   M94 a dangling link written through                           opt-in-dangling
 #   M95 (msg) either off-switch warning gone                      opt-in-warn-*
+# Of the reviewer lists:
+#   M96 step 3 drops a mandatory critic's bullet, or bolds one    skill-stage-plan
+#       more, or the header's `plan` line differs
+#   M97 Gate 2 drops a reviewer's bullet, or the header's         skill-stage-diff
+#       `diff` line differs or is gone
+#   M98 step 3's command, or the capture fragment, runs           skill-verdict-path
+#       review-verdict.sh by another path, or either names none
+# Of the reason words:
+#   M99 no `reason:` message of review-verdict.sh says            skill-reason-words
+#       `not reviewed`, or none says `lost stop`
+#   M100 step 4's first BLOCKED bullet drops `not reviewed`       skill-reason-words
+#       or `lost stop`
+# Of step 3's command line:
+#   M101 no-link answered with another status, `(exit 0)`         skill-link-absent, -dangling
+#   M102 the probed path differs from the script's directory      skill-link-probe-dir, -runs,
+#                                                                 -no-script
+#   M103 (msg) the no-link line reworded in the command           skill-link-absent, -dangling
+#   M104 (msg) step 3's prose no longer names that line           skill-link-phrase
+#   M105 a relative HOME taken for an absolute one                skill-link-home-relative
+#   M106 a failed or missing script read as exit 0 or 3           skill-link-no-script
+#   M107 step 3's block gone, of two lines, or without `<plan>`   skill-link-command
+#   M108 a dangling plan-gates link taken for a link              skill-link-dangling
 # target-dir-unenterable is skipped for a user who can enter a mode 000
 # directory (root); `setpriv --bounding-set=-dac_override,-dac_read_search` runs
 # it from a root shell.
@@ -667,6 +701,99 @@ if skeleton=$(step 'Write the plan file' | awk '
 else
   ko skill-skeleton "step 5 of $skill must ship exactly one fenced plan header starting '# <title>'"
 fi
+# --- the reviewers the skill always spawns at a stage are the ones
+# review-verdict.sh requires there: one it does not require goes unjudged, and one
+# the skill does not spawn blocks every pass.
+verdict_sh=${REVIEW_VERDICT:-$root/skills/plan-gates/review-verdict.sh}
+# required STAGE: the header's list for it under STAGES, a name a line, sorted.
+required() {
+  tr -d '\r' < "$verdict_sh" | awk -v stage="$1" '/^# STAGES,/ { on = 1 } /^#$/ { on = 0 }
+    on && $2 == stage { for (i = 3; i <= NF; i++) { sub(/,$/, "", $i); print $i } }' | sort
+}
+# bulleted: the names bolded on the reviewer bullets on stdin, sorted.
+# shellcheck disable=SC2016 # the backticks are the markdown's
+bulleted() { grep '^ *- \*\*`' | grep -o '\*\*`[^`]*`\*\*' | tr -d '*`' | sort; }
+# stage_list CASE STAGE TITLE: that step's bullets name the header's list for STAGE.
+stage_list() {
+  local want got
+  want=$(required "$2")
+  got=$(step "$3" | bulleted)
+  if [ -n "$want" ] && [ "$got" = "$want" ]; then ok "$1"
+  else ko "$1" "the '$3' step's bullets must bold what review-verdict.sh requires at $2 (${want//$'\n'/ }), not: ${got//$'\n'/ }"; fi
+}
+stage_list skill-stage-plan plan 'Adversarial panel'
+stage_list skill-stage-diff diff 'Gate 2'
+
+# --- step 3 runs review-verdict.sh by the path the capture hooks run it by, so
+# that the script open asks is the one that stores the records.
+capture_hook=${REVIEW_CAPTURE_HOOK:-$root/skills/plan-gates/review-capture-hook.json}
+# script_paths: the distinct words on stdin that end in review-verdict.sh.
+script_paths() { grep -o '[^ ]*review-verdict\.sh' | sort -u; }
+panel=$(step 'Adversarial panel')
+# open_line: step 3's fenced line, its indent stripped.
+open_line=$(awk '/^ *```/ { fence = !fence; next } fence { sub(/^ +/, ""); print }' <<<"$panel")
+ran=$(script_paths <<<"$open_line")
+wired=$(jq -r '.hooks[][].hooks[].command' "$capture_hook" | tr -d '\r' | script_paths)
+if one_line "$wired" && [ "$ran" = "$wired" ]; then ok skill-verdict-path
+else ko skill-verdict-path "step 3's command must run review-verdict.sh by the capture fragment's path (${wired//$'\n'/ }), not: ${ran//$'\n'/ }"; fi
+
+# --- and that line itself, as shipped but for `<plan>`. Exit 3 with no plan-gates
+# link is "not opted in", which step 3 runs on past; a link with no script, or a
+# HOME that is not absolute, must not read as that or as an opened pass.
+no_link='review-verdict: no plan-gates link: not opted in'
+# verdict_home NAME: a scratch HOME with a ~/.claude/skills; sets $h.
+verdict_home() { h="$F/verdict-$1"; mkdir -p "$h/.claude/skills" || exit 2; }
+# verdict_stub DIR: DIR holds a review-verdict.sh that only says what it was given.
+# shellcheck disable=SC2016 # "$*" is the stub's
+verdict_stub() { stub "$1/review-verdict.sh" 'echo "stub: $*"'; }
+# gates_link TARGET: $h's plan-gates link.
+gates_link() { ln -s "$1" "$h/.claude/skills/plan-gates" || { echo "plan-gate fixtures: cannot link $h" >&2; exit 2; }; }
+# open_in HOME: runs the line with that HOME.
+open_in() { with=(HOME="$1"); run '' -c "${open_line//<plan>/2026-01-01-x}"; with=(); }
+# not_opted NAME: the line said there is no link, with exit 3.
+not_opted() {
+  if [ "$rc" -eq 3 ] && [ -z "$out" ] && [ "$err" = "$no_link" ]; then ok "$1"
+  else ko "$1" "want exit 3 and only '$no_link', got exit $rc: $out $err"; fi
+}
+if one_line "$open_line" && [[ $open_line == *'<plan>'* ]]; then
+  ok skill-link-command
+  verdict_home absent; open_in "$h"; not_opted skill-link-absent
+  verdict_home dangling; gates_link "$F/verdict-gone"; open_in "$h"; not_opted skill-link-dangling
+  # The other direction: with the link and the script, the script is what answers.
+  verdict_home linked; verdict_stub "$F/verdict-clone"; gates_link "$F/verdict-clone"; open_in "$h"
+  if [ "$rc" -eq 0 ] && [ "$out" = 'stub: open plan --plan 2026-01-01-x' ] && [ -z "$err" ]; then ok skill-link-runs
+  else ko skill-link-runs "want the linked script run with open plan --plan 2026-01-01-x, got exit $rc: $out $err"; fi
+  verdict_home noscript; mkdir -p "$F/verdict-emptyclone" || exit 2; gates_link "$F/verdict-emptyclone"; open_in "$h"
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && [[ $err != *"$no_link"* ]]; then ok skill-link-no-script
+  else ko skill-link-no-script "a link with no script must exit neither 0 nor 3, got exit $rc: $out $err"; fi
+  # The script a relative HOME would reach under the hook's cwd answers 0.
+  verdict_stub "$F/cwd/vrel/.claude/skills/plan-gates"; open_in vrel
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && [ -z "$out" ] && [ "$err" = 'HOME is not absolute' ]; then ok skill-link-home-relative
+  else ko skill-link-home-relative "want a failure other than 3 and only 'HOME is not absolute', got exit $rc: $out $err"; fi
+  probe=$(grep -o '\[ -e [^ ]* \]' <<<"$open_line" | awk '{ print $3 }')
+  if [ -n "$probe" ] && [ "${probe%/.}" = "${ran%/*}" ]; then ok skill-link-probe-dir
+  else ko skill-link-probe-dir "step 3's command must probe the directory of the script it runs (${ran%/*}), not: $probe"; fi
+  says skill-link-phrase "$(awk '/^ *```/ { fence = !fence; next } !fence' <<<"$panel")" 'no plan-gates link'
+else
+  ko skill-link-command "step 3 of $skill must ship one fenced command line naming <plan>, not: $open_line"
+fi
+
+# --- step 4 offers the waive-or-abort stop for a `reason:` line that says `not
+# reviewed` or `lost stop`, so the script's messages must still say both.
+# reasons: the lines of review-verdict.sh that quote a `reason:` message.
+reasons() { tr -d '\r' < "$verdict_sh" | grep -v '^ *#' | grep -E '(against|carry|no_pass) "'; }
+# The first bullet under step 4's "On `BLOCKED`" is the one that routes on them.
+# shellcheck disable=SC2016 # the backticks are the markdown's
+route=$(step 'Reconcile critiques' | awk '/On `BLOCKED`, the first that applies:/ { on = 1; next } on && /^ *- / { n++ } n == 1' | tr '\n' ' ' | tr -s ' ')
+unsaid=; unrouted=
+for words in 'not reviewed' 'lost stop'; do
+  reasons | grep -qF -- "$words" || unsaid="$unsaid '$words'"
+  [[ $route == *"$words"* ]] || unrouted="$unrouted '$words'"
+done
+if [ -n "$unsaid" ]; then ko skill-reason-words "no reason: message of $verdict_sh says$unsaid, which step 4 routes a BLOCKED pass on"
+elif [ -n "$unrouted" ]; then ko skill-reason-words "step 4's first BLOCKED bullet does not say$unrouted, on which it must stop for waive-or-abort"
+else ok skill-reason-words; fi
+
 # The deny messages send the user to this heading.
 if tr -d '\r' < "$install_md" | grep -qx '## Plan gate'; then ok install-heading
 else ko install-heading "$install_md has no '## Plan gate' heading, which the deny messages name"; fi

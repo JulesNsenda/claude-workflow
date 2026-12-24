@@ -19,6 +19,10 @@
 # The tally-ledger-* cases also run scripts/run-stats.sh, the reader of what
 # tally prints.
 #
+# The optin-* cases run the block of guide/install.md under "Opt a project into
+# the verdict", as shipped, in scratch repos (git 2.31 or later), so read it too
+# before running a tree you do not trust. INSTALL_MD=<file> reads another copy.
+#
 # The command line is extracted from the fragment, so what is tested is what
 # ships. It runs under `sh -c`, with a scratch HOME whose
 # ~/.claude/skills/plan-gates/review-verdict.sh is a copy of the script.
@@ -296,6 +300,41 @@
 #        for none, by close or by tally                           tally-dir-dangling-*
 #   M258 tally's counts written as scripts/run-stats.sh does      tally-ledger-count
 #        not read them (P1-B0)
+# Of the opt-in block in guide/install.md, not of the script:
+#   M259 the block gone, or its `p=` line changed                 optin-block
+#   M260 a new settings file not written                          optin-fresh, optin-fresh-*
+#   M261 an event left out of the merge                           optin-merge-<event>
+#   M262 the merge replaces the project's entries of an event     optin-kept
+#   M263 ... or the project's other keys                          optin-kept
+#   M264 the entry appended without removing the old one          optin-rerun
+#   M265 the exclude line not written                             optin-fresh, optin-exclude
+#   M266 the newline guard on info/exclude removed                optin-exclude
+#   M267 the exclude line appended without looking                optin-rerun
+#   M268 the temp file not from mktemp (umask mode)               optin-mode
+#   M269 a failed merge's temp file left, or (msg) unsaid         optin-unparseable
+#   M270 the empty-result guard removed                           optin-empty
+#   M271 a dangling link written through                          optin-dangling
+#   M272 (msg) no warning that hooks are disabled                 optin-warn-disabled,
+#                                                                 optin-disabled-project
+#   M273 the guard on $p removed                                  optin-no-dir, optin-blank
+#   M274 the exclude line without the path from the top           optin-prefix
+#   M275 ... or without its leading slash                         optin-fresh, optin-exclude, optin-rerun, optin-prefix
+#   M276 (msg) a tracked settings file not refused                optin-tracked
+#   M277 ... or one refused without asking whether it is tracked  optin-quiet
+#   M278 (msg) no warning for env in settings.local.json          optin-env-<name>
+#   M279 settings.json not looked at                              optin-env-project,
+#                                                                 optin-disabled-project
+#   M280 a name dropped from the env warning                      optin-env-<name>
+#   M281 every env name warned                                    optin-quiet
+#   M282 the merged file written through a link                   optin-link-replaced, optin-mode
+#   M283 the tracked file refused only once it is merged          optin-tracked
+#   M284 the exclude line's prefix not escaped, or not all of it  optin-glob
+#   M285 the exclude line written with echo                       optin-glob
+#   M286 (msg) no warning that git still does not ignore the file optin-not-ignored
+#   M287 git's error shown outside a work tree                    optin-no-git
+#   M288 (msg) no note outside a work tree                        optin-no-git
+#   M289 disableAllHooks read from settings.local.json only       optin-disabled-project
+#   M290 (msg) an empty file's refusal gives no reason            optin-empty-why
 # No mutant above fails for: LC_ALL=C in the script (the locales that widen
 # [A-Za-z] are not on a CI runner). M16's half for links cannot fail on Linux,
 # where a link is lrwxrwxrwx and what refuses M17's and M18's modes refuses it
@@ -321,7 +360,14 @@ F=$(mktemp -d) || { echo "review-verdict fixtures: mktemp failed" >&2; exit 2; }
 trap 'rm -rf "$F"' EXIT
 F=$(cd -P "$F" && pwd -P) || exit 2
 # Neither the fixtures nor the script may see the session this suite is run from.
-unset CDPATH CLAUDE_WORKFLOW_JQ CLAUDE_CODE_SESSION_ID XDG_STATE_HOME
+unset CDPATH CLAUDE_WORKFLOW_JQ CLAUDE_CODE_SESSION_ID XDG_STATE_HOME XDG_CONFIG_HOME
+# Nor may the optin-* cases' git see the caller's repository or configuration: a
+# hook's GIT_DIR would send their exclude line there. git 2.31, which the block
+# needs, does not know GIT_CONFIG_GLOBAL, so their git also runs with the scratch
+# HOME, and XDG_CONFIG_HOME is dropped here.
+command -v git >/dev/null || { echo "review-verdict fixtures: needs git, which the opt-in block runs" >&2; exit 2; }
+for v in ${!GIT_@}; do unset "$v"; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 src=${REVIEW_VERDICT:-$root/skills/plan-gates/review-verdict.sh}
 fragment=${REVIEW_CAPTURE_HOOK:-$root/skills/plan-gates/review-capture-hook.json}
@@ -1725,6 +1771,178 @@ for c in '' verdict --help; do
   if [ "$rc" -eq 2 ] && [ -z "$out" ] && [[ $err == *'review-verdict: usage:'* ]] && [ "$(snapshot)" = "$before" ]; then ok "usage '$c'"
   else ko "usage '$c'" "want exit 2 and the usage line, got exit $rc: $out $err"; fi
 done
+
+# --- the opt-in block of guide/install.md, as shipped: its first bash block
+# under "Opt a project into the verdict". It reads the fragment by a path
+# relative to the clone, so it merges the shipped one whatever
+# REVIEW_CAPTURE_HOOK says.
+install_md=${INSTALL_MD:-$root/guide/install.md}
+shipped=$root/skills/plan-gates/review-capture-hook.json
+shipped_command=$(jq -r '.hooks.SubagentStop[0].hooks[0].command // empty' "$shipped" | tr -d '\r')
+optin=$(tr -d '\r' < "$install_md" | awk '
+    /^### / { on = ($0 == "### Opt a project into the verdict") }
+    on && !seen && /^```bash$/ { fence = 1; next }
+    fence && /^```$/ { fence = 0; seen = 1 }
+    fence')
+# opt_repo NAME [SETTINGS]: a fresh repo, $settings its settings file, which is
+# written, with its directory, only when SETTINGS is given: the block has to make
+# the directory itself.
+opt_repo() {
+  p="$F/$1"; settings="$p/.claude/settings.local.json"
+  HOME="$home" git init -q "$p" || { echo "review-verdict fixtures: cannot build $p" >&2; exit 2; }
+  if [ "$#" -gt 1 ]; then mkdir -p "$p/.claude" && printf '%s' "$2" > "$settings"; fi
+}
+# run_optin [NAME=VALUE...]: the block with $p as its project, in an environment
+# with those settings; sets $out to all it printed. Run as a paste would be,
+# without errexit.
+run_optin() {
+  out=$(cd "$root" && env HOME="$home" "$@" bash -c "${optin/p=\/path\/to\/project/p=\"\$1\"}" optin "$p" 2>&1)
+}
+excluded() { grep -cxF '/.claude/settings.local.json' "$p/.git/info/exclude"; }
+# events CASE: each of the three events holds the capture command once, exactly.
+events() {
+  local e
+  for e in SessionStart SubagentStart SubagentStop; do
+    if jq -e --arg e "$e" --arg c "$shipped_command" \
+      '[.hooks[$e][]?.hooks[]? | select(.command == $c)] | length == 1' "$settings" > /dev/null 2>&1; then ok "$1-$e"
+    else ko "$1-$e" "want the fragment's capture command once under $e: $out; $(cat "$settings" 2>&1)"; fi
+  done
+}
+# refused CASE BEFORE [WHY]: the block said it did not opt in (WHY, by default
+# that the file was not changed), and left the file as it was, with nothing beside
+# it and no exclude line.
+refused() {
+  if [[ $out == *"NOT opted in: ${3:-$settings was not changed}"* ]] && [ "$(cat "$settings" 2>/dev/null)" = "$2" ] &&
+     [ "$(ls -A "$p/.claude")" = settings.local.json ] && [ "$(excluded)" = 0 ]; then ok "$1"
+  else ko "$1" "want the file untouched, alone and not excluded, and NOT opted in: $out; $(ls -A "$p/.claude")"; fi
+}
+# warns CASE TEXT: the block printed `WARNING: TEXT`.
+warns() {
+  if [[ $out == *"WARNING: $2"* ]]; then ok "$1"
+  else ko "$1" "want 'WARNING: $2', got: $out"; fi
+}
+if [ "$(grep -cx 'p=/path/to/project' <<<"$optin")" != 1 ]; then
+  ko optin-block "$install_md must ship, under '### Opt a project into the verdict', a bash block with one p=/path/to/project line"
+else
+  ok optin-block
+  opt_repo optin-fresh; run_optin
+  if jq -e --slurpfile h "$shipped" '. == $h[0]' "$settings" > /dev/null 2>&1 && [ "$(excluded)" = 1 ]; then ok optin-fresh
+  else ko optin-fresh "want the fragment as the settings file and its line in info/exclude: $out"; fi
+  events optin-fresh
+
+  # Another key, another event, and a hook of the project's own on one of ours.
+  theirs='{"model":"m","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[]}],"SubagentStop":[{"hooks":[{"type":"command","command":"mine"}]}]}}'
+  opt_repo optin-merge "$theirs"
+  # No trailing newline: a bare append would join the two rules.
+  printf 'userrule' > "$p/.git/info/exclude"
+  run_optin
+  events optin-merge
+  # Whatever is not the capture command must be what was there.
+  if jq -e --argjson t "$theirs" --arg c "$shipped_command" \
+    '(.hooks |= (map_values(map(select(any(.hooks[]?; .command == $c) | not))) | with_entries(select(.value != [])))) == $t' \
+    "$settings" > /dev/null 2>&1; then ok optin-kept
+  else ko optin-kept "want the project's own key and hooks kept as they were: $out; $(cat "$settings" 2>&1)"; fi
+  mode=$(ls -l "$settings"); mode=${mode:0:10}
+  if [ "$mode" = -rw------- ]; then ok optin-mode
+  else ko optin-mode "a merged file must be readable by its owner only, not $mode"; fi
+  if grep -qx userrule "$p/.git/info/exclude" && [ "$(excluded)" = 1 ]; then ok optin-exclude
+  else ko optin-exclude "want the user's last rule and the new line apart: $(tail -n 2 "$p/.git/info/exclude")"; fi
+  cp "$settings" "$F/optin-first.json"
+  run_optin
+  if cmp -s "$settings" "$F/optin-first.json" && [ "$(excluded)" = 1 ]; then ok optin-rerun
+  else ko optin-rerun "a second run must change nothing: $out; $(cat "$settings" 2>&1)"; fi
+
+  opt_repo optin-bad '{nope'; run_optin; refused optin-unparseable '{nope'
+  opt_repo optin-empty ''; run_optin; refused optin-empty ''
+  if [[ $out == *"$settings was not changed: it holds no JSON, so write {} into it first"* ]]; then ok optin-empty-why
+  else ko optin-empty-why "want the refusal of an empty file to say why: $out"; fi
+
+  opt_repo optin-link
+  mkdir -p "$p/.claude"
+  ln -s "$F/optin-link-target" "$settings" || { echo "review-verdict fixtures: cannot link $settings" >&2; exit 2; }
+  # GNU cp refuses to write through a dangling link, which would hide a block
+  # that lost its `-L`; POSIXLY_CORRECT makes it write through, as BSD cp does.
+  run_optin POSIXLY_CORRECT=1
+  if [ -L "$settings" ] && [ ! -e "$F/optin-link-target" ] && [[ $out == *"NOT opted in: "* ]]; then ok optin-dangling
+  else ko optin-dangling "want the dangling link left, its target not created, and NOT opted in: $out"; fi
+
+  opt_repo optin-disabled '{"disableAllHooks":true}'; run_optin
+  warns optin-warn-disabled "disableAllHooks is true in $settings"
+  opt_repo optin-disabled-project
+  mkdir -p "$p/.claude" && echo '{"disableAllHooks":true}' > "$p/.claude/settings.json"
+  run_optin
+  warns optin-disabled-project "disableAllHooks is true in $p/.claude/settings.json"
+
+  p="$F/optin-missing"; run_optin
+  if [[ $out == *"NOT opted in: no directory '$p'"* ]] && [ ! -e "$p" ]; then ok optin-no-dir
+  else ko optin-no-dir "want NOT opted in: no directory, and nothing made: $out"; fi
+  # An empty $p would send every write to /.claude, so the tools that write are
+  # stubs here: a block that lost its guard fails the case and writes nothing.
+  for t in mkdir cp mv mktemp; do
+    stub "$F/optin-stubs/$t" "echo $t >> '$F/optin-wrote'; exit 1"
+  done
+  p=; run_optin PATH="$F/optin-stubs:$PATH"
+  if [[ $out == *"NOT opted in: no directory ''"* ]] && [ ! -e "$F/optin-wrote" ]; then ok optin-blank
+  else ko optin-blank "want NOT opted in: no directory '', and nothing written: $out"; fi
+
+  # A project below the top of its work tree: info/exclude reads from the top.
+  opt_repo optin-mono; p="$p/pkg"; settings="$p/.claude/settings.local.json"
+  mkdir "$p"
+  run_optin; run_optin
+  if [ "$(grep -cxF '/pkg/.claude/settings.local.json' "$F/optin-mono/.git/info/exclude")" = 1 ] &&
+     HOME="$home" git -C "$p" check-ignore -q .claude/settings.local.json; then ok optin-prefix
+  else ko optin-prefix "want the entry of a subdirectory excluded by its path from the top, once: $out; $(tail -n 2 "$F/optin-mono/.git/info/exclude")"; fi
+
+  # A directory name gitignore would read as a pattern. xpg_echo makes `echo` eat
+  # backslashes, as zsh's does when the block is pasted there.
+  opt_repo optin-glob; p="$p/a[1]\b*?"; settings="$p/.claude/settings.local.json"
+  mkdir "$p" || { echo "review-verdict fixtures: cannot build $p" >&2; exit 2; }
+  run_optin BASHOPTS=xpg_echo; run_optin BASHOPTS=xpg_echo
+  if [ "$(grep -cxF '/a\[1\]\\b\*\?/.claude/settings.local.json' "$F/optin-glob/.git/info/exclude")" = 1 ] &&
+     HOME="$home" git -C "$p" check-ignore -q .claude/settings.local.json && [[ $out != *WARNING* ]]; then ok optin-glob
+  else ko optin-glob "want the pattern characters of the path escaped in info/exclude: $out; $(tail -n 2 "$F/optin-glob/.git/info/exclude")"; fi
+
+  # A .gitignore outranks info/exclude, so the line is there and does nothing.
+  opt_repo optin-reincluded
+  echo '!settings.local.json' > "$p/.gitignore"
+  run_optin
+  warns optin-not-ignored "$settings is not ignored by git"
+
+  p="$F/optin-plain"; settings="$p/.claude/settings.local.json"
+  mkdir "$p" || { echo "review-verdict fixtures: cannot build $p" >&2; exit 2; }
+  # The ceiling keeps git out of a repository that $TMPDIR may be in.
+  run_optin GIT_CEILING_DIRECTORIES="$F"
+  if [ -f "$settings" ] && [ "$out" = "note: $p is not in a git work tree, so nothing was excluded" ]; then ok optin-no-git
+  else ko optin-no-git "want the project opted in, the note that nothing was excluded and no error of git's: $out"; fi
+
+  # Nothing to warn about: an untracked file, and an env that names none of the four.
+  opt_repo optin-quiet '{"env":{"FOO":"x"}}'; run_optin
+  if jq -e '.hooks.SubagentStop' "$settings" > /dev/null 2>&1 && [ -z "$out" ]; then ok optin-quiet
+  else ko optin-quiet "want the project opted in and no warning: $out"; fi
+
+  opt_repo optin-tracked '{}'
+  HOME="$home" git -C "$p" add -f .claude/settings.local.json ||
+    { echo "review-verdict fixtures: cannot track $settings" >&2; exit 2; }
+  run_optin
+  refused optin-tracked '{}' "$settings is tracked by git"
+
+  for n in HOME PATH CLAUDE_WORKFLOW_JQ CLAUDE_CODE_SESSION_ID; do
+    opt_repo "optin-env-$n" "{\"env\":{\"$n\":\"x\"}}"; run_optin
+    warns "optin-env-$n" "env.$n is set in $settings"
+  done
+  opt_repo optin-env-project
+  mkdir -p "$p/.claude" && echo '{"env":{"PATH":"x"}}' > "$p/.claude/settings.json"
+  run_optin
+  warns optin-env-project "env.PATH is set in $p/.claude/settings.json"
+
+  opt_repo optin-linked
+  mkdir -p "$p/.claude" && echo '{"model":"m"}' > "$F/optin-real.json"
+  ln -s "$F/optin-real.json" "$settings" || { echo "review-verdict fixtures: cannot link $settings" >&2; exit 2; }
+  run_optin
+  if [ ! -L "$settings" ] && [ "$(cat "$F/optin-real.json")" = '{"model":"m"}' ] &&
+     jq -e '.model == "m" and (.hooks.SubagentStop | length == 1)' "$settings" > /dev/null 2>&1; then ok optin-link-replaced
+  else ko optin-link-replaced "want the link replaced by a merged regular file, its target untouched: $out; $(ls -l "$settings")"; fi
+fi
 
 echo "review-verdict: $pass passed, $fail failed, $skip skipped"
 # A run that passed nothing proves nothing.

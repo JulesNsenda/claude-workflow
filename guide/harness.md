@@ -4,7 +4,7 @@ What this workflow assumes about Claude Code itself, version-stamped because it 
 
 ## Hooks: what the plan gate relies on
 
-The one shipped hook, the [plan gate](./install.md#plan-gate), depends on these:
+The [plan gate](./install.md#plan-gate) depends on these:
 
 - Measured on Claude Code 2.1.356, 2026-12-22/23. A hook that exits 2 blocks the
   call and the model sees its stderr; exit 1 lets the call through. `onFailure`
@@ -23,13 +23,51 @@ The one shipped hook, the [plan gate](./install.md#plan-gate), depends on these:
   loads; and anything on Windows, where without Git Bash a hook that exits with
   anything but 0 or 2 is expected to block (the plan review's finding).
 
+## Hooks: what the review verdict relies on
+
+The [review verdict](./install.md#review-verdict)'s capture depends on these,
+measured on 2026-12-23 with real `claude -p` runs, on 2.1.356, unless a line
+says otherwise:
+
+- A `SubagentStop` hook's input carries `session_id`, `agent_id`, `agent_type`
+  (the registered name), `model` (the resolved ID), `effort.level` (what the
+  agent ran at: its pin, or the call's `effort`) and `last_assistant_message`
+  (the full report). It fires for background agents too. For a foreground
+  `Agent` call it fires before `PostToolUse`, and `agent_id` is the call's
+  `tool_response.agentId`.
+- `SubagentStart` carries `agent_id` and `agent_type` and fires before the agent
+  runs. A continued agent fired it again (2.1.357).
+- A `SubagentStop` hook that exits 2 blocks the stop and the subagent keeps
+  running (13 stops in one run); exit 1 does not.
+- `/code-review`'s agent reaches `SubagentStop` as `general-purpose`, at the
+  `low` effort it was launched with, with the report `(none)`.
+- `SessionStart` fires at startup (`source: startup`) and on `-r <id>`
+  (`source: resume`, the same `session_id`). `--fork-session` gets a new id,
+  which its `SessionStart` input, the hook environment, a later `SubagentStart`
+  and the `Bash` tool all carry.
+- A hook's environment holds `CLAUDE_CODE_SESSION_ID`, equal to the input's
+  `session_id` and to the variable in the `Bash` tool's environment. That is the
+  join between what is captured and what `open` reads.
+- The ids seen in a 2.1.357 cloud session: a session id is a UUID, an agent id
+  `a` and 16 hex digits. The script takes 1 to 64 letters, digits, `_` and `-`; an id format
+  outside that would read as "not opted in" everywhere.
+- Hooks load from the launch directory and its git top, and reload when
+  `.claude/settings.local.json` changes mid-session (2.1.357; other settings
+  files unmeasured).
+- Not measured: `/clear` and `/compact` (interactive only), so whether `/clear`
+  gives a new session id; whether stopping an agent with `TaskStop` fires
+  `SubagentStop`; any of the three events on Windows; and a report handed back
+  through a tool call, as some hosted sessions do, which may leave
+  `last_assistant_message` without the `end —` line. That last one reads as
+  `BLOCKED`, not as a pass.
+
 ## Nesting: the agents this repo defines can't spawn
 
 **No agent defined here is granted a spawn tool.** Every `tools:` list in
 [`agents/`](../agents/) is an allowlist, and none of them includes `Agent` — so
 whatever the platform default is, these agents can't nest through the harness.
 (`Bash` remains a general escape hatch; a depth cap is not a sandbox, and the
-`permissions.deny` rules ([design notes](./design-notes.md#why-only-one-hook)) constrain the **Read tool**, not shell reads.)
+`permissions.deny` rules ([design notes](./design-notes.md#why-so-few-hooks)) constrain the **Read tool**, not shell reads.)
 The uncontrolled edges are the built-ins this repo doesn't define: the
 `general-purpose` task-fit critics the plan-gates panel spawns, and
 `/code-review` at Gate 2. Omitting `Agent` from `tools:` only works for agents

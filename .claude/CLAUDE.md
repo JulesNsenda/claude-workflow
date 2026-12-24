@@ -50,8 +50,8 @@ bash scripts/tests/shellcheck-canary.sh    # shellcheck can still fail (CI runs 
 
 # Fixture suites (each case asserts its own message; LEAK_CHECK= / BH_RECIPE= / SMOKE_YML= / CI_YML= point one at a mutant)
 bash scripts/tests/leak-check.sh
-bash scripts/tests/plan-gate.sh             # skills/plan-gates/plan-gate.sh and the hook fragment as shipped (needs jq); PLAN_GATE= / PLAN_GATE_HOOK= / SKILL_MD= / INSTALL_MD= point it at a mutant
-bash scripts/tests/review-verdict.sh        # skills/plan-gates/review-verdict.sh and the capture hook fragment as shipped (needs jq); REVIEW_VERDICT= / REVIEW_CAPTURE_HOOK= point it at a mutant
+bash scripts/tests/plan-gate.sh             # skills/plan-gates/plan-gate.sh and the hook fragment as shipped (needs jq); PLAN_GATE= / PLAN_GATE_HOOK= / SKILL_MD= / INSTALL_MD= / REVIEW_VERDICT= / REVIEW_CAPTURE_HOOK= point it at a mutant
+bash scripts/tests/review-verdict.sh        # skills/plan-gates/review-verdict.sh and the capture hook fragment as shipped (needs jq and git); REVIEW_VERDICT= / REVIEW_CAPTURE_HOOK= / INSTALL_MD= point it at a mutant
 bash scripts/tests/bug-hunter-recipe.sh     # tests the ```bash block in agents/bug-hunter.md as shipped
 bash scripts/tests/smoke-verdict.sh         # tests smoke.yml's verdict and issue steps and ci.yml's leak scan step as shipped (needs jq and sha256sum)
 bash scripts/tests/ref-check.sh             # the ref-check fixtures, one file per CI step it replaced (scripts/tests/ref-check.d/NN-<name>.sh); append a step name to run just that one, or --list to name them
@@ -142,10 +142,13 @@ whole environment. The smoke verdict suite runs shell taken from
 files too: its `gh` is a stub found first on `PATH`, not a sandbox, and a block
 can still reach your real `gh` and its credentials. The plan gate suite runs
 the command line in `skills/plan-gates/plan-gate-hook.json`, the script beside
-it, and the first `bash` block under `### Opt a project in` in `guide/install.md`
-(the opt-in cases run it in scratch repos), so read those too. The review
-verdict suite runs `skills/plan-gates/review-verdict.sh` and the command line in
-`skills/plan-gates/review-capture-hook.json`. The same holds for
+it, the first `bash` block under `### Opt a project in` in `guide/install.md`
+(the opt-in cases run it in scratch repos), and the command line in step 3 of
+`skills/plan-gates/SKILL.md` (in scratch homes), so read those too. The review
+verdict suite runs `skills/plan-gates/review-verdict.sh`, the command line in
+`skills/plan-gates/review-capture-hook.json`, `scripts/run-stats.sh` (which
+it feeds `scripts/run-stats.example.md`), and the first `bash` block under
+`### Opt a project into the verdict` in `guide/install.md`. The same holds for
 `scripts/psscriptanalyzer-lint.ps1` and
 `scripts/tests/psscriptanalyzer-canary.ps1`. PSScriptAnalyzer also discovers a
 `PSScriptAnalyzerSettings.psd1` beside a linted file, which can exclude rules or
@@ -195,7 +198,7 @@ Four layers, each with a single source of truth. Most mistakes here are
   installer**, so anything that needs them (e.g. the `plan-gates` run-stats step) must point
   at the clone, not `~/.claude`.
 
-Three cross-layer rules worth knowing before editing:
+Four cross-layer rules worth knowing before editing:
 
 - `scripts/run-stats.example.md` is the **single source of truth for the
   run-stats key list**. Change it first, then `run-stats.sh`, then the
@@ -218,6 +221,14 @@ Three cross-layer rules worth knowing before editing:
     suite finds them; and the opt-in block, the first `bash` block under its
     heading, has exactly one `p=/path/to/project` line, which the opt-in cases
     replace before they run it.
+- The plan gate suite also binds the `plan-gates` skill to the review verdict:
+  the names bolded on the reviewer bullets of its *Adversarial panel* and
+  *Gate 2* steps (to `review-verdict.sh`'s header, STAGES); step 3's command
+  block, which stays one line and keeps `<plan>` (its script path must be the one
+  `review-capture-hook.json` runs, and its `no plan-gates link` phrase must stay
+  in the step's prose); and the words `not reviewed` and `lost stop` in step 4's
+  first bullet after ``On `BLOCKED`, the first that applies:``, which the
+  script's `reason:` messages must say too. The suite's header has the detail.
 - Both installers **discover `agents/*.md` and `skills/*/` dynamically** — adding
   one needs no installer edit. It does need a documentation mention (below).
 

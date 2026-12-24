@@ -6,9 +6,13 @@ Every full-gear run seeds a short `## Run stats` block into its plan file when
 the plan is written, then keeps it as a running ledger — each key is filled at
 the checkpoint its *Filled at* column names and the block is closed before the
 change summary. It holds findings actioned, rejected and dropped at each critic
-pass, defects that escaped both passes, agents spawned, and which gates needed
+pass, defects that escaped both passes, agents spawned, which gates needed
 a fix loop (`gates_failed`, a list such as `2,4`, tallied per gate; the older
-`gates_failed_first_pass` count still parses and shows as `n=2`).
+`gates_failed_first_pass` count still parses and shows as `n=2`), and the
+computed review verdicts (`verdicts`, copied from the script that computes them
+where a project [opted in](./install.md#review-verdict), and shown in the
+`VERDICTS` column; what its values mean is on that key's row in the
+[format doc](../scripts/run-stats.example.md)).
 Light-gear runs write a shorter block, to `docs/plans/light-runs.md`, that the
 parser reports on its own line, apart from the full-gear ratios. A bug found
 after a full-gear run closed can be recorded against it as `escaped_late` (the
@@ -18,10 +22,12 @@ rate that includes those.
 [`scripts/run-stats.sh`](../scripts/run-stats.sh) aggregates those blocks; the
 format is [`scripts/run-stats.example.md`](../scripts/run-stats.example.md). A
 key holding `pending` (not reached yet) lists the run as still pending and keeps
-it out of the ratios, whereas `unknown` (not knowable) is written rather than
-guessed. The parser also lists unfilled sections, malformed blocks and
-still-pending runs by `file:line`. It takes any number of directories, so the
-corpus can span projects rather than being capped at one repo's runs:
+it out of the ratios, `escaped_late` and `verdicts` excepted (there it is only a
+wrong value, which the parser lists), whereas `unknown` (not knowable) is
+written rather than guessed. The parser also lists unfilled sections, malformed
+blocks and still-pending runs by `file:line`. It takes any number of
+directories, so the corpus can span projects rather than being capped at one
+repo's runs:
 
 ```bash
 scripts/run-stats.sh ~/code/*/docs/plans

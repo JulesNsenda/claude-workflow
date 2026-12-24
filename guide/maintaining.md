@@ -23,8 +23,14 @@ at, and neither used to fail anything — a **plan gate** job, which runs
 `bash scripts/tests/plan-gate.sh` against
 [`plan-gate.sh`](../skills/plan-gates/plan-gate.sh), the command line of its
 [hook fragment](../skills/plan-gates/plan-gate-hook.json) as shipped, the
-`plan-gates` skill's marker lines and the install guide's opt-in block (the
-suite's header says what is bound) — and a **leak guard**: the build fails if
+`plan-gates` skill and the install guide's opt-in block (the suite's header says
+what is bound) — a **review verdict** job, which runs
+`bash scripts/tests/review-verdict.sh` against
+[`review-verdict.sh`](../skills/plan-gates/review-verdict.sh), the command line
+of its [capture fragment](../skills/plan-gates/review-capture-hook.json) as
+shipped, the install guide's verdict opt-in block, and
+[`run-stats.sh`](../scripts/run-stats.sh) on the run-stats example — and a
+**leak guard**: the build fails if
 any blocklisted private string lands in the tree, or if any tracked Markdown
 file or shell script is not valid UTF-8. The blocklist itself lives *outside* the repo (as the
 `LEAK_BLOCKLIST` GitHub Actions secret — one regex per line) precisely so the

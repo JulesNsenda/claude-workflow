@@ -53,6 +53,6 @@ injection bait, all against a disposable copy rather than the live tree.
   per-reviewer data nothing records yet.
 - *A per-agent PreToolUse Bash guard.* It would need project-specific allow
   patterns, and frontmatter `hooks:` are not reliably honoured under the plugin
-  install path (unverified). It would also be a second shipped hook, and unlike
-  the one that ships it would not be a per-project opt-in; see
-  [*Why only one hook?*](./design-notes.md#why-only-one-hook).
+  install path (unverified). It would also be another shipped hook, and unlike
+  the ones that ship it would not be a per-project opt-in; see
+  [*Why so few hooks?*](./design-notes.md#why-so-few-hooks).
